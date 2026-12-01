@@ -1,157 +1,218 @@
-# Example Requirements: Agentic Orchestration Harness
+# Product Requirements Document: System-One Decision Engine Integration
 
-THIS SECTION IS POPULATED AS AN EXAMPLE. THESE ARE THE PRODUCT REQUIREMENTS FOR THE AGENTIC HARNESS AND SHOULD BE REPLACED BY THE PRODUCT REQUIREMENTS FOR YOUR PROJECT.
-
----
-
-## Overview
-
-The Agentic Orchestration Harness is a vendor-neutral, portable framework designed to coordinate teams of specialised AI agents across heterogeneous development runtimes (Claude Code, Cline, GitHub Copilot, Codex/OpenAI, and Gemini/Antigravity). The system enforces a strict architectural separation between a portable, authoritative **Core Harness** (canonical agents, rules, standards, workflows, and templates) and **Runtime Adapters** (compilation targets projecting canonical assets into platform-specific instructions, skills, hooks, and tool schemas).
-
-The framework answers five coordination questions: **who** does work (agents), **how** work should be done (standards and rules), **when** work happens (workflows), **what** gets produced (templates), and **how quality is maintained** (review gates, validators, and telemetry).
+**Date**: 01/12/2026  
+**Branch**: `feat/system-one`  
+**Author**: Product Owner (`@product-owner`)  
+**Status**: Approved (Human Review Complete)
 
 ---
 
-## Legend
+## 1. Executive Context and Problem Statement
+
+The Agentic Orchestration Harness coordinates fifteen specialised AI agents across five developer runtimes (`claude`, `gemini`, `cline`, `github`, and `openai`). Historically, verification and routing inside the harness split into two extremes: Tier 0 deterministic Python scripts (`0` tokens, rigid regex/AST rules) and Tier 2 System-Two generative LLMs (`80k` to `1M` tokens per task, high latency, conversational prose). Because no intermediate tier existed in execution, frontier generative models absorbed routine semantic work: pruning standards and skills for spawn prompts, scoring `small-task.yaml` pre-flight rubrics, detecting repetitive failure loops in raw stack traces, and running full three- or four-agent review panels on low-risk changes.
+
+`context/models.yaml` already defines an abstract `decision` tier (`~typesafe/jev-latest`, up to `1k` tokens per decision), designed to return typed, calibrated classifications rather than open-ended prose. Integrating an adapter-backed System-One decision engine operationalises a **Three-Tier Verification and Routing Hierarchy** across the canonical harness without vendor lock-in, forked workflows, or fragile runtime dependencies.
+
+| Tier | Mechanism | Token Budget | Role in the Harness |
+| :--- | :--- | :--- | :--- |
+| **Tier 0: Deterministic Code** | Python AST, regex, schema, and path validators (`context/scripts/validators/`) | `0` tokens | Enforces strict binary structural invariants at pre-commit and CI time. |
+| **Tier 1: System-One Decision Engine** | Calibrated structured decision adapter (TypeSafe Jev via OpenRouter, direct TypeSafe API, local open-weights, or `noop`) | `< 1,000` tokens | Executes sub-second context pruning, fitness screening, loop triage, confidence-gated review pre-screening, and semantic compliance guardrails. |
+| **Tier 2: System-Two Generative Specialists** | Frontier and workhorse LLMs (`small`, `medium`, `large`, `thinking` tiers) | `80k` to `1M` tokens | Authors production code, tests, architecture specs, and handles ambiguous or escalated multi-agent quality reviews. |
+
+---
+
+## 2. Legend
 
 | Symbol | Meaning |
-| -------- | --------- |
-| **M** | MVP (P0) — Must have for baseline cross-platform release |
-| **P** | Post-MVP (P1) — Next iteration (enhanced automation and broad ecosystem) |
-| **F** | Future (P2) — Backlog (autonomous adapter synthesis) |
+| :--- | :--- |
+| **M** | MVP (P0): Required for baseline `feat/system-one` architecture and governance release |
+| **P** | Post-MVP (P1): High-yield review gate pre-screening and expanded telemetry analytics |
+| **F** | Future (P2): Advanced semantic compliance and runtime safety guardrails |
+| ✓ | Complete |
+| ○ | In progress |
+| · | Pending |
 
 ---
 
-## Functional Requirements
+## 3. Phased Use-Case Scope
 
-### 1. Context Layer (`context/`)
+### 3.1. Phase 1: Low-Risk, Every-Turn Token Saving (MVP)
 
-The Context Layer serves as the single source of truth (SSOT) for all agent specifications, operating rules, reference standards, workflow topologies, artefact templates, and writing personas.
+Phase 1 targets high-frequency orchestration decisions where false positives carry low risk because human or deterministic safeguards remain intact:
 
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-CTX-001 | M | THE core-harness SHALL maintain all authoritative agent definitions, rules, standards, workflow topologies, templates, and personas in a versioned `context/` directory. | Core definitions exist in git, formatted as Markdown with YAML frontmatter (`agents/`), MDC (`rules/`), Markdown (`standards/`, `templates/`, `persona/`), and YAML (`workflows/`). |
-| REQ-CTX-002 | M | THE core-harness SHALL isolate concise, binary rules (`context/rules/*.mdc`) from detailed reference standards (`context/standards/*.md`). | Rules are independently injectable (<200 tokens each) with binary compliance criteria; standards contain rationale and in-depth guidance. |
-| REQ-CTX-003 | M | WHEN an agent is spawned, THE core-harness SHALL dynamically resolve and inject only applicable rules by glob-matching the task file scope against rule headers. | Unrelated rules are excluded from agent context, keeping framework injection overhead under 2,500 tokens per spawn. |
-| REQ-CTX-004 | M | THE core-harness SHALL provide standardised artefact templates (`context/templates/`) for all system deliverables. | Handoffs, requirements, architectures, task lists, reviews, commit messages, PR descriptions, agent definitions, and design documents conform to uniform templates across all runtimes. |
-| REQ-CTX-005 | M | THE core-harness SHALL provide writing personas (`context/persona/`) for human-facing content workflows. | Personas define voice and style (technical writer, opinionated blogger, editor, expert reviewer) and are applied exclusively to external-facing prose, not technical artefacts. |
-| REQ-CTX-006 | P | WHEN a new rule is created with `alwaysApply: true`, THE core-harness SHALL require that it is also added to the orchestrator's always-apply list. | Static validation halts if an always-apply rule exists in `context/rules/` but is absent from `context/agents/orchestrator.md`. |
+- **Orchestrator JIT Context, Standards, and Skills Pruning**: Resolves applicable standard sections (`path` + `§Section`), optional rules, and procedural skills for subagent spawn prompts (`context/agents/orchestrator.md` §Standards Resolution and §Rule & Skill Resolution), preventing full-file context bloat while preserving parity between implementer and reviewer rubrics.
+- **Small-Task Fitness Pre-Screening**: Evaluates `context/workflows/small-task.yaml` numeric heuristics (`H1` through `H8`) and pre-scores inference rubric items (`R1` through `R7`) into a concise, structured readiness brief for human arbitration.
+- **Subtask Failure Loop Detection and Escalation Triage**: Classifies consecutive subtask failures off-context to identify `same_root_failure` retry loops and maps subagent escalations against the `context/skills/multi-agent-workflows.md` §1 triage matrix (`resolve_dispatch`, `resolve_document`, or `forward_to_human`), keeping raw failure logs out of the orchestrator's context window.
 
-### 2. Agent Coordination
+### 3.2. Phase 2: High-Yield Review Gate Pre-Screening (Post-MVP)
 
-The Agent Coordination subsystem defines how agents are structured, spawned, scoped, and governed during execution.
+Phase 2 reduces expensive parallel multi-agent spawns (`medium` and `large` tiers) using calibrated confidence thresholds exposed in `context/models.yaml`:
 
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-AGT-001 | M | THE core-harness SHALL define specialised agent roles as Markdown files with YAML frontmatter declaring name, model tier, applicable rules, and required standards. | Each agent definition in `context/agents/*.md` contains parseable YAML frontmatter and an instruction body. |
-| REQ-AGT-002 | M | THE core-harness SHALL enforce orchestrator governance where only the orchestrator commits to version control. | Specialised child agents produce code and artefacts within assigned file scopes but SHALL NOT execute git commits directly. |
-| REQ-AGT-003 | M | WHEN spawning a subagent, THE orchestrator SHALL use the task prompt template (`context/templates/task-prompt-template.md`) to ensure consistent rule resolution, file scope assignment, and escalation instructions. | Every spawn prompt includes the agent definition file path, resolved rules, immediate context, file scope constraints, and escalation instructions. |
-| REQ-AGT-004 | M | WHEN spawning multiple agents in a parallel hive phase, THE orchestrator SHALL assign disjoint file scopes to each agent. | No two concurrent agents are permitted write access to overlapping file paths, preventing merge collisions. |
-| REQ-AGT-005 | M | WHEN proposing parallel agent execution, THE orchestrator SHALL present token cost, time, and coordination risk trade-offs to the human operator. | User is presented with explicit sequential vs parallel execution options prior to dispatching multi-agent tasks. |
-| REQ-AGT-006 | M | IF an agent encounters unresolvable ambiguity or rule conflict, THE agent SHALL halt and record an escalation issue in `artefacts/product/open-questions.md`. | Agents avoid ungrounded assumptions by formally pausing execution and raising blocking questions to the human operator. |
-| REQ-AGT-007 | P | THE core-harness SHALL support optional `mcp_tools` declarations in agent frontmatter to document runtime tool and MCP server expectations. | Frontmatter tool declarations serve as deployment alignment guidance; runtime configuration is managed separately per platform. |
+- **Multi-Agent Build Gate Pre-Screening**: Pre-screens inputs and diffs at `context/workflows/build.yaml` review gates (`tasks-review` at `>= 0.90`, `test-plan-review` and `sprint-review` narrowing at `>= 0.85`, and `final-holistic-review` restricted initially to narrow-only rather than zero-reviewer). When the calibrated confidence score meets or exceeds the gate threshold and zero high-risk surfaces (schema migrations, authentication, security boundaries, public API contracts) are touched, the harness short-circuits redundant specialist spawns or narrows review to the single pertinent role. Below-threshold or ambiguous diffs escalate automatically to the full IDE specialist panel.
+- **Derive-Spec Confidence and Drift Pre-Filtering**: Pre-classifies documentation-versus-code drift candidates and initial subsection confidence bands (`Verified 85-100`, `Needs Confirmation 50-85`, `Assumed <50`) in `context/workflows/derive-spec.yaml` before dispatching generative synthesis agents.
 
-### 3. Workflow Engine
+### 3.3. Phase 3: Compliance and Runtime Safety Guardrails (Future)
 
-The Workflow Engine defines phase-based execution DAGs that govern the sequencing, dependencies, quality gates, and state recovery of all development activities.
+Phase 3 extends sub-1k-token semantic judgement to invariants that defeat static regexes, running as orchestrator pre-gate and pre-commit checks when `system_one` is active and degrading to advisory warnings (routed to Tier 2 IDE review) if offline or circuit-broken:
 
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-WF-001 | M | THE core-harness SHALL define multi-phase execution DAGs with strict dependencies and quality gates in declarative YAML files (`context/workflows/*.yaml`). | Workflows support phase chaining, dependencies, agent assignments, parallel/sequential execution, outputs, validation criteria, and review gate verdicts. |
-| REQ-WF-002 | M | THE orchestration-engine SHALL enforce Test-Driven Development (TDD) as three non-combinable, sequential phases: RED (write failing tests), GREEN (implement to pass), and BLUE (refactor). | The orchestrator prohibits combining RED test authoring with GREEN implementation or BLUE refactoring within the same agent spawn. |
-| REQ-WF-003 | M | WHILE a quality gate is unapproved, THE orchestration-engine SHALL prevent progression to downstream workflow phases. | Quality reviewers (tech-lead, code-reviewer, security-tester) must record formal approval in `artefacts/build/` before subsequent phases unlock. |
-| REQ-WF-004 | M | THE core-harness SHALL provide workflow variants for distinct development activities: primary TDD build, design, prototype, deployment, bugfix, full regression, content authoring, and continuous improvement (incident and retrospective modes). | Eight workflow YAML files exist in `context/workflows/`, each encoding appropriate rigour for its purpose; retrospective is a mode of the continuous-improvement workflow. |
-| REQ-WF-005 | M | THE prototype workflow SHALL trade rigour for speed by providing minimal agents, no quality gates, and no coverage requirements. | `prototype.yaml` enables fast iteration for POCs and experiments; code produced SHALL NOT be promoted to production without rewriting via the build workflow. |
-| REQ-WF-006 | M | THE content workflow SHALL support a phased pipeline (research → draft → editorial review → technical review → finalise) using writing personas for human-facing content. | `content.yaml` enables blogs, papers, and guides with persona-driven voice and anti-slop enforcement. |
-| REQ-WF-007 | M | THE continuous-improvement workflow SHALL support both reactive incident diagnosis and proactive retrospective analysis of framework performance. | Causal incident logs (`artefacts/build/agent-incidents.md`) trace failures to specific missing rules, ambiguous standards, or template defects; retrospective mode mines git telemetry for recurring patterns. |
-
-### 4. State Durability and Recovery
-
-The State Durability subsystem ensures that all execution state, task lists, and handoffs are persisted directly to disk, enabling flawless recovery after context compaction without relying on conversational history.
-
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-DUR-001 | M | WHILE executing a workflow, THE core-harness SHALL persist all execution state, task lists, and handoffs directly to disk in `artefacts/`. | Session state is fully recoverable from disk artefacts after context compaction without relying on conversational history. |
-| REQ-DUR-002 | M | THE orchestrator SHALL write the active workflow phase to `HANDOFF.md` before spawning subagents, not after they report back. | Phase state survives compaction events that occur during subagent execution. |
-| REQ-DUR-003 | M | WHEN a context compaction occurs, THE orchestrator SHALL recover its position by reading `HANDOFF.md`, `artefacts/build/tasks.md`, and the workflow YAML's `state_recovery` section. | State recovery completes within one turn without re-reading entire codebases or duplicating completed work. |
-| REQ-DUR-004 | M | THE core-harness SHALL treat context (documentation, tasks, handoffs) as first-class deliverables with equal priority to code. | Every agent spawn produces durable context updates alongside code changes. |
-
-### 5. Enforcement, Automation, and Telemetry
-
-The Enforcement subsystem ensures that rules are mechanically checkable at commit time, derived files remain synchronised with authoritative sources, and agent execution telemetry is recorded in the version history.
-
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-ENF-001 | M | THE verification-system SHALL validate all requirements files (`**/requirements.md`) for strict EARS syntax adherence via pre-commit hooks. | `ears_notation.py` executes on staged requirements and blocks non-compliant commits. |
-| REQ-ENF-002 | M | THE verification-system SHALL validate documentation and commit messages for British English spelling and formatting conventions. | `british_english.py` verifies standard spelling (`colour`, `behaviour`, `artefacts`, `licence`) across Markdown and code. |
-| REQ-ENF-003 | M | THE verification-system SHALL validate commit messages against conventional commit format with agent session metadata. | `conventional_commits.py` checks `type(scope): description` format, imperative mood, and `Agent-Session:` trailer structure. |
-| REQ-ENF-004 | M | THE verification-system SHALL validate agent definitions for structural integrity, including frontmatter fields and rule/standard file references. | `validate_agent_definitions.py` halts if an agent references a non-existent rule or standard. |
-| REQ-ENF-005 | M | THE generator-system SHALL produce derived runtime configuration files (`AGENTS.md`, `CLAUDE.md`) from canonical assets without requiring manual edits in target files. | Derived files include auto-generation headers; the generator surfaces mismatches between agent definitions and workflow YAML at generation time. |
-| REQ-ENF-006 | M | WHEN canonical assets in `context/` are updated, THE verification-system SHALL require that framework documentation is updated in the same commit. | `framework_docs_staleness.py` blocks commits that stage `context/` changes without also staging the framework reference document; `[docs-ok]` bypass is auditable. |
-| REQ-ENF-007 | M | THE telemetry-system SHALL record agent session metadata (model, agents, token usage, duration, dispatch mode, interaction count) as structured trailers within git commit messages. | `prepare-commit-msg` hook reads Claude Code session JSONL, computes token deltas via a watermark file, and appends `tokens=` to the `Agent-Session:` trailer. |
-| REQ-ENF-008 | P | THE verification-system SHALL require visual regression and screenshot evidence in `artefacts/test-results/` for all UI modifications. | UI testing workflows fail quality review if automated browser screenshots are missing from test results. |
-
-### 6. Runtime Adapters and Portability
-
-Runtime Adapters compile or project the canonical core harness into target platforms, preserving vendor neutrality without sacrificing platform-specific capabilities. The framework is designed to survive changes in agent runtime or orchestration platform.
-
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-ADP-001 | M | THE adapter-system SHALL generate derived runtime configuration files from canonical assets without requiring manual edits in target files. | Derived files (`AGENTS.md`, `CLAUDE.md`, Copilot instructions, Gemini skills) include auto-generation headers and warning notices against direct edits. |
-| REQ-ADP-002 | M | WHEN canonical assets in `context/` are updated, THE adapter-system SHALL regenerate all target runtime configuration files deterministically. | Running generator scripts updates all target configs to reflect current rules, agents, and workflows. |
-| REQ-ADP-003 | M | IF a generated runtime configuration drifts from the canonical source, THE adapter-system SHALL fail verification during pre-commit and CI validation. | Drift detector reports desynchronised files and halts commit until regenerated. |
-| REQ-ADP-004 | M | THE adapter-system SHALL map abstract canonical tool capabilities to runtime-specific tool implementations. | Canonical requests for file operations map to `Write`/`Edit` in Claude, `replace_file_content`/`write_to_file` in Gemini, and JSON function calling in Codex. |
-| REQ-ADP-005 | M | THE claude-adapter SHALL project canonical workflows and agent registries into `CLAUDE.md` and `AGENTS.md` optimised for Claude Code CLI and subagent Task tool invocations. | Generates valid `CLAUDE.md`/`AGENTS.md` with phase transitions, agent spawn templates, and token telemetry hook bindings. |
-| REQ-ADP-006 | M | THE claude-adapter SHALL reconcile the framework's orchestration model with Claude Code's native multi-agent orchestration capabilities, expressing canonical workflow phases, quality gates, and spawn discipline within Claude's built-in subagent and task primitives. | The adapter produces runtime configurations that leverage Claude's native delegation without losing framework governance (rule injection, file scope, gate enforcement). |
-| REQ-ADP-007 | M | THE gemini-adapter SHALL project canonical agents, rules, and workflows into Google Antigravity-compatible skills (`.agents/skills/`), `GEMINI.md`, and MCP configurations. | Generates structured Antigravity skill folders with `SKILL.md` frontmatter and maps large-context standard ingestion. |
-| REQ-ADP-008 | P | THE github-adapter SHALL project canonical instructions into `.github/copilot-instructions.md`, custom prompts (`.github/prompts/`), and workspace rule configurations. | Produces valid GitHub Copilot workspace instructions and prompt files aligned with canonical rules and EARS notation. |
-| REQ-ADP-009 | P | THE codex-adapter SHALL project canonical agent definitions and workflows into OpenAI-compatible system prompts and JSON schema tool definitions. | Generates structured prompt bundles and tool declarations compatible with OpenAI Assistants API and execution harnesses. |
-| REQ-ADP-010 | M | THE claude-adapter SHALL inject session token telemetry into git commit trailers via a `prepare-commit-msg` hook. | Every commit created by the orchestrator records Agent-Session, model, and token metrics. |
-| REQ-ADP-011 | P | THE adapter-system SHALL adapt context delivery depth based on runtime context window capacities. | Runtimes with >1M context (Gemini) receive preloaded reference standards; runtimes with compact budgets (Claude/Codex) receive on-demand reference links. |
-| REQ-ADP-012 | P | THE cline-adapter SHALL project canonical agents, skills, and rules into Cline-native configuration (CLINE.md, .clinerules/, .cline/skills/) and rely on Cline's on-demand skill loading for procedural guidance. | Generates CLINE.md runtime entry, always-on .clinerules/00-core.md, and .cline/skills/<name>/SKILL.md projections; prepare-commit-msg ClineExtractor already covers telemetry. |
-
-### 7. Framework Distribution
-
-The Distribution subsystem enables downstream projects to adopt the framework and receive upstream improvements without manual copying or merge conflicts.
-
-| ID | Pri | Requirement (EARS) | Acceptance Criteria |
-| ---- | ----- | ------------------- | --------------------- |
-| REQ-DST-001 | P | THE distribution-system SHALL package generator scripts as a versioned internal Python library installable via standard package management. | Downstream projects install the generator engine via `pip install` (or equivalent) and invoke adapter compilation from the library. |
-| REQ-DST-002 | P | THE distribution-system SHALL manage the `context/` directory boilerplate via a stateful templating tool (e.g. `cruft`) enabling automated 3-way git merges for upstream updates. | Downstream repositories receive upstream improvements while preserving project-specific rule overrides. |
-| REQ-DST-003 | F | THE distribution-system SHALL support automated adapter synthesis, generating adapter plugins for new runtimes from canonical asset schemas without manual plugin authorship. | New runtime targets can be onboarded by describing their configuration format rather than writing a bespoke generator. |
+- **Semantic Workflow and Pre-Commit Compliance**: Verifies `context/workflows/bugfix.yaml` causal chains (ensuring `file:line` code citations prove mechanism rather than inferring behaviour from filenames or column names), screens tests for Detroit-school outcome assertions versus mock-tautology anti-patterns, checks commit bodies and `bugs.md` `INSTEAD` descriptions for substantive meaning, and screens `context/workflows/content.yaml` drafts for editorial AI-slop patterns.
+- **Runtime Safety Guardrails and Anti-Bypass Controls**: Evaluates shell invocations and staged diffs for semantic destructive operations, prose-embedded PII or credential leakage, and subtle file-scope or architectural boundary creep, backed by deterministic anti-bypass checks preventing agents from silently flipping `.agent-targets` or `tasks-{branch}.md` to `off` without a logged human approval.
 
 ---
 
-## Non-Functional Requirements
+## 4. Core Harness, Mode Precedence, and Resilience Flow
 
-The three foundational quality axes for the framework are **autonomy** (maximising uninterrupted agent execution), **token efficiency** (minimising context overhead per spawn), and **intent preservation** (ensuring the human operator's design intent survives delegation to agents and persists across context compaction).
+### 4.1. Pluggable Adapter and Canonical Workflow Architecture
+
+- **Vendor-Neutral Adapter Interface**: Decision calls route through a unified Python interface (`decide.py`) backed by the canonical lookup table in `context/models.yaml` (`tiers.decision.providers` and Phase 2 gate thresholds, paired with a readable fallback constant LUT at the top of the Python adapter so no extra slug environment variables are required). Supported provider adapters include **OpenRouter** wrapping TypeSafe Jev (`OPENROUTER_API_KEY` from `.env`, primary initial provider), **direct TypeSafe API**, **local or open-weights endpoints** (such as Laya / `so1`), and a zero-cost **`noop` / `ide` passthrough** adapter.
+- **Single Canonical Workflow Set**: Workflow topologies remain authoritative in `context/workflows/*.yaml` with zero provider-forked `*-jev.yaml` duplicates.
+
+### 4.2. Execution-Mode Precedence and Circuit-Breaker Flow
+
+Active execution mode (`system_one` vs `off`) resolves deterministically across four precedence levels without introducing extra root dotfiles, reusing `.agent-targets` for repository-level defaults alongside target runtimes. When an external provider encounters runtime faults (`HTTP 401`, `HTTP 402` exhausted credits, `HTTP 429` rate limit, `HTTP 5xx`, or network timeout), a hybrid session circuit-breaker trips immediately: `decide.py` writes an ephemeral tripwire to `.git/.decision-circuit.json` (gitignored, invisible to `git status`, with TTL and `--reset-circuit` support) while the orchestrator records `**Decision Engine**: degraded (...)` in `artefacts/build/HANDOFF.md` for post-compaction durability without dirtying the working tree mid-commit. The harness fails open to the IDE generative LLM for routing and evaluation while remaining strictly fail-closed on quality gate approvals.
+
+```mermaid
+flowchart TD
+    A["Decision Point Invoked"] --> B{"1. CLI Flag or Env Override?"}
+    B -->|"Set"| G{"Resolved Mode?"}
+    B -->|"Unset"| C{"2. Branch Override in tasks or HANDOFF?"}
+    C -->|"Set"| G
+    C -->|"Unset"| D{"3. Repo Default in .agent-targets?"}
+    D -->|"decision_engine=..."| G
+    D -->|"Legacy Bare File or Missing"| F["4. Fallback Mode: off"]
+    F --> H["Route to Tier 2 IDE Agent"]
+    G -->|"off"| H
+    G -->|"system_one"| I{"Session Circuit-Breaker Open?"}
+    I -->|"Yes"| H
+    I -->|"No"| J["Invoke Tier 1 Provider Adapter"]
+    J -->|"HTTP 200 + Valid Schema"| K["Log JSONL Telemetry"]
+    K --> L{"Confidence >= Gate Threshold?"}
+    L -->|"Yes"| M["Return Typed System-One Verdict"]
+    L -->|"No"| H
+    J -->|"HTTP 401 / 402 / 429 / 5xx / Timeout"| N["Trip Session Circuit-Breaker"]
+    N --> O["Log Degraded Event + Warn in HANDOFF"]
+    O --> H
+```
+
+
+### 4.3. End-to-End Spend and Token Telemetry
+
+- **Per-Call Decision Log**: Appends structured records to `artefacts/build/metrics/decision-log.jsonl` capturing `timestamp`, `branch`, `task_id`, `workflow`, `gate`, `provider`, `model`, `tokens_in`, `tokens_out`, `spend_usd` (reported by OpenRouter usage metadata), `latency_ms`, `confidence`, `http_status` (on transport faults), and `outcome` (`short_circuit`, `escalate`, `pass`, `block`, or `degraded`).
+- **Commit Trailer Rollup**: `context/scripts/prepare-commit-msg.py` tracks a per-repo decision watermark under `.git/`, computes incremental call counts, USD spend, and circuit-breaker state since the prior commit, and appends `decisions=<calls>/$<usd>[/degraded]` (for example `decisions=14/$0.004` or `decisions=3/$0.001/degraded`, omitted when `0` calls occurred) to the `Agent-Session:` git trailer validated by `context/scripts/validators/workspace_conventions.py`.
+- **Retrospective Tokenomics Audit**: `@harness-analyst` (`context/skills/tokenomics-audit.md`) reconciles `decision-log.jsonl` USD spend against avoided System-Two subagent spawns to report net token and cost ROI in `artefacts/build/tokenomics-report.md`.
+
+### 4.4. Incidental Bug Fixes and Initialisation Hardening
+
+- **`.env` vs `secrets.md` / `secrets.py` Reconciliation**: Resolves the contradiction where `README.md` and `.env.template` mandate a local gitignored `.env` loaded via `direnv`, while `context/rules/secrets.md` and `context/scripts/validators/secrets.py` flag local `.env` files on disk. Local gitignored `.env` files and `.env.template` (updated with `OPENROUTER_API_KEY=""`) become sanctioned; staged or tracked `.env` files and hardcoded source secrets remain blocked. Harness Python scripts load `.env` directly when `direnv` is absent in non-interactive subshells.
+- **`init.sh` Pre-Flight Hardening**: Prompts for the decision engine mode/provider alongside target runtimes, writes backwards-compatible `runtimes=...` and `decision_engine=...` entries to `.agent-targets`, verifies `.env` credentials/CLIs, and probes live endpoint connectivity and credit balance (catching missing keys or `HTTP 402` zero-credit balances upfront) with interactive remediation (`retry`, `switch to off`, or `continue offline`) and non-interactive flags.
+
+### 4.5. Dual-Track Documentation Scope
+
+- **Operational Repository Documentation**: Updates `README.md`, `context/README.md`, `context/workflows/README.md`, `context/scripts/validators/README.md`, and `.env.template` with configuration, `.agent-targets` syntax, telemetry fields, and troubleshooting steps.
+- **Framework and Book Manuscript Documentation**: Updates `context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`, and `context/docs/rhythm-of-delivery.md` (which resolves cleanly in-repo via symlink) to formalise the **Three-Tier Verification and Routing Hierarchy**, the tokenomics iron-triangle trade-offs, calibration thresholds, and graceful circuit-breaker degradation to System-Two without sacrificing safety or intent preservation, adhering to `doc-standards.md` §8.2 SemVer metadata and satisfying `framework_docs_staleness.py`.
+
+---
+
+## 5. Functional Requirements
+
+### 5.1. Core Decision Adapter and Mode Switching (`REQ-DEC`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-DEC-001 | M | THE decision-adapter (`decide.py`) SHALL expose a provider-agnostic interface resolved via `tiers.decision.providers` in `context/models.yaml` (backed by a readable fallback constant LUT in Python and requiring zero extra slug environment variables) without hardcoding vendor endpoints in workflow or agent definitions. | Unit tests confirm workflow callers invoke a single abstract decision interface and resolve provider model slugs and thresholds from `context/models.yaml` (with clean fallback to the module-top constant LUT). |
+| REQ-DEC-002 | M | THE decision-adapter SHALL support OpenRouter wrapping TypeSafe Jev (`OPENROUTER_API_KEY`) as the primary provider, alongside adapters for direct TypeSafe API, local or open-weights endpoints (including Laya / `so1`), and a zero-cost `noop` (`off`/IDE) passthrough. | Provider registry resolves `openrouter`, `typesafe`, `local`, and `noop` backends; integration tests verify request/response schema translation against mock fixtures for each backend. |
+| REQ-DEC-003 | M | THE core-harness SHALL maintain a single canonical set of workflow definitions in `context/workflows/*.yaml` across both `system_one` and `off` modes. | Zero provider-specific `*-jev.yaml` workflow files exist in `context/workflows/`; `adapter_drift.py` and workflow schema tests pass with one canonical YAML per workflow. |
+| REQ-DEC-004 | M | WHEN resolving the active decision execution mode, THE core-harness SHALL apply strict precedence: (1) per-invocation CLI flag or environment override, (2) per-branch setting in `artefacts/build/tasks-{branch}.md` or `artefacts/build/HANDOFF.md`, (3) repository default in `.agent-targets`, and (4) safe fallback to `off`. | Unit tests covering all 16 combinations of present/absent precedence inputs verify exact resolution order and confirm `off` is selected when none are configured. |
+| REQ-DEC-005 | M | THE core-harness SHALL persist repository-level runtime targets and decision engine defaults together inside `.agent-targets` using `runtimes=...` and `decision_engine=...` keys while preserving backwards compatibility with legacy bare runtime lines. | Parser tests confirm both `runtimes=cline` + `decision_engine=openrouter` and legacy single-line `cline` parse cleanly without creating any new root dotfile. |
+| REQ-DEC-006 | M | WHEN regenerating runtime projections, THE adapter-generator SHALL wire decision-mode resolution instructions from `context/workflows/agents-md.yaml` into `AGENTS.md` and active runtime projections. | `uv run python context/scripts/generators/generate_adapters.py` updates `AGENTS.md` deterministically and `adapter_drift.py` exits `0`. |
+
+### 5.2. Resilience, Hybrid Circuit-Breaker, and Anti-Bypass (`REQ-RES`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-RES-001 | M | WHEN a decision provider returns `HTTP 401`, `HTTP 402` (exhausted credits), `HTTP 429`, `HTTP 5xx`, invalid schema output, or exceeds the request timeout, THE decision-adapter SHALL write an ephemeral session circuit-breaker tripwire to `.git/.decision-circuit.json` (gitignored, with configurable TTL and `--reset-circuit` CLI support) and route the current and subsequent calls in that session to the Tier 2 IDE agent. | Fault-injection tests simulating `401`, `402`, `429`, `503`, malformed JSON, and timeout confirm `.git/.decision-circuit.json` opens on first fault, remains invisible to `git status`, supports `--reset-circuit`, and bypasses network I/O on subsequent calls in `< 5ms`. |
+| REQ-RES-002 | M | IF a decision call fails, `decide.py` is set to `off`, or the session circuit-breaker is open, THE core-harness SHALL NOT crash the workflow, skip any guardrail, or auto-approve any quality gate, and SHALL route evaluation to Tier 2 IDE review. | Fault-injection and `mode=off` tests on `gate: true` and guardrail phases confirm calls route to the Tier 2 IDE specialist agent rather than skipping checks or returning `APPROVED`. |
+| REQ-RES-003 | M | WHEN a decision call degrades due to a transport or provider fault, THE decision-adapter (`decide.py`) alone SHALL append a `degraded` event containing the real HTTP status or fault code to `artefacts/build/metrics/decision-log.jsonl`, and WHEN the orchestrator observes a degraded result, THE orchestrator SHALL record `**Decision Engine**: degraded (...)` in `artefacts/build/HANDOFF.md` without `decide.py` modifying tracked working-tree files mid-commit. | Simulated `HTTP 402` fault confirms `decide.py` writes `outcome="degraded"` + `http_status=402` to `decision-log.jsonl` while leaving `git status` clean of `HANDOFF.md` edits until the orchestrator records the compaction-durable `**Decision Engine**: degraded (...)` banner. |
+| REQ-RES-004 | M | WHEN an agent-authored commit modifies `.agent-targets` or sets `Decision Engine: off` in `artefacts/build/tasks-{branch}.md`, IF no matching human approval or interruption record exists in `artefacts/build/interruptions/`, THE `workspace_conventions.py` validator SHALL reject the change as an unauthorised guardrail bypass. | Validator unit tests confirm agent-staged flips to `decision_engine=off` or `Decision Engine: off` fail pre-commit without a corroborating human approval record and pass when human sign-off is logged. |
+
+### 5.3. Spend and Token Telemetry (`REQ-TEL`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-TEL-001 | M | WHEN a decision call completes or degrades, THE decision-adapter SHALL append one JSON object line to `artefacts/build/metrics/decision-log.jsonl` recording timestamp, branch, task ID, gate, provider, model, input tokens, output tokens, USD spend, latency, confidence, HTTP status (when applicable), and outcome. | `workspace_conventions.py` validates `artefacts/build/metrics/decision-log.jsonl` schema compliance with zero errors across sample pass, escalate, and degraded records. |
+| REQ-TEL-002 | M | WHEN `context/scripts/prepare-commit-msg.py` executes and one or more decision calls occurred since the last watermark, THE telemetry-hook SHALL compute incremental call counts, USD spend, and degradation state from `decision-log.jsonl` via a `.git/` watermark file and append `decisions=<calls>/$<usd>[/degraded]` to the `Agent-Session:` trailer (omitting `decisions=` when `0` calls occurred). | Running `prepare-commit-msg.sh` produces `decisions=14/$0.004` on healthy calls, `decisions=3/$0.001/degraded` when any delta record has `outcome="degraded"`, and omits `decisions=` when `0` calls occurred since the prior commit. |
+| REQ-TEL-003 | M | THE verification-system SHALL validate the `decisions=<calls>/$<usd>[/degraded]` grammar inside the `Agent-Session:` trailer in `context/scripts/validators/workspace_conventions.py`. | `uv run python context/scripts/validators/workspace_conventions.py commit-msg` exits `0` for omitted `decisions=`, `decisions=14/$0.004`, and `decisions=3/$0.001/degraded`, and exits `1` on malformed `decisions=` tokens. |
+| REQ-TEL-004 | P | WHEN running in `tokenomics-audit` mode, THE `@harness-analyst` agent SHALL aggregate `decision-log.jsonl` USD spend and avoided subagent dispatches into `artefacts/build/tokenomics-report.md`. | `context/skills/tokenomics-audit.md` and report template include a Tier 1 Decision Engine ROI table comparing API spend against estimated Tier 2 tokens saved. |
+
+### 5.4. Phase 1 Use Cases: Every-Turn Token Saving (`REQ-UC1`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-UC1-001 | M | WHILE `system_one` mode is active, WHEN compiling a subagent prompt, THE orchestrator-helper SHALL invoke the decision engine to select applicable standard sections, optional rules, and skills for the task scope, while preserving identical rubric sections between implementers and reviewers. | Prompt-compilation tests verify irrelevant standard sections are pruned, injected overhead stays `< 2,500` tokens, and paired reviewer prompts receive matching standard citations. |
+| REQ-UC1-002 | M | WHILE `system_one` mode is active, WHEN entering `context/workflows/small-task.yaml`, THE fitness-screener SHALL evaluate numeric heuristics (`H1` to `H8`) and pre-score rubric items (`R1` to `R7`) into a structured summary for human confirmation. | Pre-flight screening outputs typed `GREEN`, `AMBER`, or `RED` verdicts per heuristic and rubric leanings without mutating the requirement for explicit human `APPROVED` sign-off on `hitl`. |
+| REQ-UC1-003 | M | WHILE `system_one` mode is active, WHEN a subagent reports a failure or escalation, THE triage-helper SHALL classify `same_root_failure` loops and `multi-agent-workflows.md` §1 escalation actions off-context without injecting raw failure logs into the orchestrator prompt. | Given two consecutive stack traces sharing the same root exception, the helper returns `same_root_failure=true` and a compact summary (`< 300` tokens) to the orchestrator. |
+
+### 5.5. Phase 2 Use Cases: Review Gate Pre-Screening (`REQ-UC2`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-UC2-001 | P | WHILE `system_one` mode is active, WHEN reaching `tasks-review`, `test-plan-review`, `sprint-review`, or `final-holistic-review` in `build.yaml`, IF calibrated decision confidence meets the gate threshold configured in `context/models.yaml` (`0.90` for `tasks-review`, `0.85` for `test-plan-review` and `sprint-review` narrowing, and narrow-only never zero-reviewer for `final-holistic-review`) and no protected risk surface is modified, THE gate-screener SHALL narrow or short-circuit redundant parallel reviewer spawns. | Gate routing tests confirm thresholds load from `context/models.yaml`, clean diffs above `0.90`/`0.85` narrow or skip redundant `medium`/`large` spawns while `final-holistic-review` retains at least one specialist reviewer, and `decision-log.jsonl` records an auditable `short_circuit` verdict. |
+| REQ-UC2-002 | P | WHEN decision confidence falls below the gate threshold or changes touch schema migrations, authentication, security rules, or public API contracts, THE gate-screener SHALL escalate immediately to the full Tier 2 specialist review panel defined in `build.yaml`. | Touching any protected path or returning confidence below threshold forces 100% dispatch of the canonical specialist agents (`@tech-lead`, `@solution-architect`, `@security-tester`, etc.). |
+| REQ-UC2-003 | P | WHILE `system_one` mode is active, WHEN executing `derive-spec.yaml` drift and confidence phases, THE derive-screener SHALL pre-classify doc-versus-code deltas and initial confidence bands (`Verified`, `Needs Confirmation`, `Assumed`) from `repo-index.json`. | Pre-screening ranks drift candidates ahead of pure code facts for the Phase 7 human confirmation batch while keeping canonical docs untouched. |
+
+### 5.6. Phase 3 Use Cases: Compliance and Runtime Safety (`REQ-UC3`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-UC3-001 | F | WHILE `system_one` mode is active, WHEN running orchestrator pre-gate or pre-commit checks on `bugfix.yaml` reproduction artefacts, test suites, commit messages, or `content.yaml` drafts, THE compliance-screener SHALL check causal-chain code citations (rejecting filename/column-name inference), Detroit-school outcome assertions, `INSTEAD` bug formatting, and editorial anti-slop compliance. | Fixture suite containing metadata-inferred root causes, mock-only tautological tests, boilerplate commit bodies, and AI-slop prose triggers structured compliance rejections with specific remediation hints. |
+| REQ-UC3-002 | F | WHILE `system_one` mode is active, WHEN running orchestrator pre-gate or pre-commit checks on shell commands or staged diffs, THE safety-screener SHALL flag semantic destructive operations, prose-embedded PII or secret leaks, and file-scope or architectural boundary creep. | Adversarial fixtures containing obfuscated destructive shell pipelines, prose-embedded credentials, and out-of-scope edits are flagged before execution or commit completion. |
+| REQ-UC3-003 | F | WHEN Phase 3 semantic compliance or safety guardrails encounter an offline endpoint, open circuit-breaker, or `off` mode, THE guardrail-runner SHALL degrade to an advisory warning routed to Tier 2 IDE review without blocking local `git commit` or auto-approving the underlying check. | Offline and circuit-open test runs confirm `git commit` never hangs on network timeouts, emits an explicit advisory notice, and requires Tier 2 IDE review disposition rather than silent bypass. |
+
+### 5.7. Incidental Bug Fixes and Initialisation Hardening (`REQ-FIX`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-FIX-001 | M | THE secrets-policy (`context/rules/secrets.md` and `context/scripts/validators/secrets.py`) SHALL permit gitignored local `.env` files and committed `.env.template` files (including `OPENROUTER_API_KEY=""`) while blocking any git-tracked or staged `.env` file or hardcoded source secret. | `uv run python context/scripts/validators/secrets.py` exits `0` when a gitignored `.env` with real-shaped keys exists on disk, and exits `1` if `.env` is `git add -f` staged or if a secret appears in source code. |
+| REQ-FIX-002 | M | WHEN invoked inside a non-interactive shell where `direnv` has not exported `.env`, THE decision-adapter and `init.sh` SHALL parse key-value pairs directly from the repository-root `.env` file without echoing secret values to stdout, logs, or commit trailers. | Subshell test running `env -i PATH="$PATH" uv run python ...` loads `OPENROUTER_API_KEY` from local `.env` and masks the secret across all logs and error traces. |
+| REQ-FIX-003 | M | WHEN `init.sh` executes interactively or via CLI flags, THE bootstrap-script SHALL configure both target runtimes and the decision engine default in `.agent-targets` and verify required `.env` keys, CLIs, live endpoint reachability, and credit availability. | `./init.sh --help` documents `--decision-engine`; interactive and `-y` runs write valid `.agent-targets` and run pre-flight credential/credit checks when `system_one` is selected. |
+| REQ-FIX-004 | M | IF `init.sh` pre-flight verification detects a missing API key, unreachable endpoint, or exhausted credit balance (`HTTP 402`), THE bootstrap-script SHALL offer graceful interactive recovery (`retry`, `switch to off`, or `continue offline`) and deterministic non-interactive exit/fallback behaviour. | Simulated missing `OPENROUTER_API_KEY` and `HTTP 402` responses during `init.sh` trigger clear actionable diagnostics and allow switching cleanly to `decision_engine=off` without leaving partial state. |
+
+### 5.8. Dual-Track Documentation (`REQ-DOC`)
+
+| ID | Pri | Requirement (EARS) | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
+| REQ-DOC-001 | M | THE documentation-suite SHALL document System-One setup, `.env.template` keys, `.agent-targets` configuration, mode precedence, telemetry fields, and circuit-breaker behaviour across `README.md`, `context/README.md`, `context/workflows/README.md`, and `context/scripts/validators/README.md`. | All operational READMEs and `.env.template` reflect the as-built CLI flags, `.agent-targets` keys, and `decision-log.jsonl` / `Agent-Session:` schemas; `init.sh` Quickstart sync remains intact. |
+| REQ-DOC-002 | M | THE framework-manuscript (`context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`, and `context/docs/rhythm-of-delivery.md`, patched cleanly through its in-repo symlink) SHALL document the architectural evolution to the Three-Tier Verification and Routing Hierarchy, tokenomics iron-triangle trade-offs, calibration thresholds, and fail-open-to-IDE / fail-closed-on-quality resilience. | All three manuscript files bump SemVer `MINOR` version and revision tables per `doc-standards.md` §8.2, pass `framework_docs_staleness.py`, `tech_writing.py`, and `verify_typst_formatting.py` with exit code `0`, and contain zero AI-slop patterns. |
+
+---
+
+## 6. Non-Functional Requirements
 
 | ID | Category | Requirement | Target |
-| ---- | ---------- | ------------- | -------- |
-| NFR-001 | Autonomy | Proportion of agent spawns that complete without human intervention (approval-free commits with `dispatch=orchestrator` and zero interactions) | Increasing trend per retrospective cycle |
-| NFR-002 | Autonomy | Time for an orchestrator to resume workflow execution from disk artefacts after context compaction | < 1 turn / 10 seconds |
-| NFR-003 | Token Efficiency | Overhead of framework rules and agent frontmatter injected into a single agent spawn prompt | < 2,500 tokens |
-| NFR-004 | Token Efficiency | Additional token cost of parallel (hive) execution vs sequential for the same work | < 20% overhead |
-| NFR-005 | Intent Preservation | Canonical core files (`context/agents/`, `rules/`, `standards/`, `workflows/`) containing zero vendor-specific tool names or proprietary prompt syntax | 100% vendor-agnostic |
-| NFR-006 | Intent Preservation | Repeated runs of adapter generators on unchanged canonical files produce identical byte-for-byte outputs | 100% deterministic |
-| NFR-007 | Intent Preservation | Prevention of credentials or API secrets committing to git or leaking into agent prompt payloads | Zero committed secrets; strict rule enforcement |
-| NFR-008 | Token Efficiency | Execution time to regenerate all runtime adapter projections from canonical sources | < 2.0 seconds |
+| :--- | :--- | :--- | :--- |
+| NFR-001 | Performance | End-to-end latency of a healthy Tier 1 decision call (including adapter overhead and JSONL append) | `< 1,500ms` p95 |
+| NFR-002 | Resilience | Overhead per decision point once the session circuit-breaker is open | `< 5ms` local bypass |
+| NFR-003 | Token Efficiency | Input + output token budget per individual Tier 1 System-One invocation | `<= 1,000` tokens (default cap per `context/models.yaml`) |
+| NFR-004 | Reliability | Workflow completion rate when external System-One provider suffers 100% outage or `HTTP 402` credit exhaustion | `100%` (zero unhandled exceptions; transparent IDE fallback) |
+| NFR-005 | Security | Secret exposure in `decision-log.jsonl`, `HANDOFF.md`, stdout, or `Agent-Session:` git trailers | `0` leaked credential characters |
+| NFR-006 | Portability | Vendor-specific hardcoding inside `context/workflows/*.yaml` and `context/agents/*.md` | `0` hardcoded vendor URLs or API keys |
+| NFR-007 | Quality | Preservation of deterministic validator and human gate integrity under degraded or low-confidence conditions | `0` auto-approved `gate: true` transitions on error or below-threshold confidence |
 
 ---
 
-## Out of Scope
+## 7. Out of Scope
 
-- Implementing end-user domain application features (the harness is strictly an agent coordination and governance engine).
-- Autonomous unconstrained swarm exploration without orchestrator oversight (the framework implements centralised Hive and Chain patterns; swarm is a future exploration documented in vision materials).
-- Graphical drag-and-drop workflow visualiser editor (workflows are authored and reviewed directly as YAML code).
-- Hosting proprietary model endpoints or custom LLM weights (the harness coordinates external runtimes via their native interfaces).
-- Real-time enforcement of agent rule compliance during execution (compliance is enforced post-hoc via validators and review gates; runtime interception is not currently possible).
+- Replacing Tier 2 generative coding, architecture, or discovery agents (`@python-coder`, `@typescript-coder`, `@solution-architect`, `@product-owner`) with System-One models.
+- Maintaining separate provider-specific workflow files (such as `build-jev.yaml` or `small-task-openrouter.yaml`).
+- Introducing new hidden configuration files at the repository root beyond `.agent-targets`, `.env`, and `.env.template`.
+- Hosting, fine-tuning, or serving proprietary decision model weights within this repository.
+- Automatic credit top-up or billing mutation against OpenRouter or TypeSafe accounts.
 
 ---
 
-## Revision History
+## 8. Revision History
 
 | Date | Author | Changes |
-|------|--------|---------| 
-| 09/09/2026 | Product Owner (@product-owner) | Initial product requirements specification for Core Harness and Framework Adapters |
-| 09/09/2026 | Retrospective rebuild | Comprehensive rewrite: restructured into seven categories (Context Layer, Agent Coordination, Workflow Engine, State Durability, Enforcement, Runtime Adapters, Distribution); added NFRs along autonomy/token-efficiency/intent-preservation axes; documented Claude native orchestration reconciliation; added content workflow, persona, and state durability requirements |
+| :--- | :--- | :--- |
+| 01/12/2026 | Product Owner (`@product-owner`) | Archived seed harness example to `artefacts/product/archive/example-harness-requirements.md`; authored comprehensive System-One Decision Engine Integration PRD (`PRD-001`) covering Phases 1–3 use cases, adapter/mode/telemetry/circuit-breaker architecture, `.env` and `init.sh` bug fixes, and dual operational + book-manuscript documentation scope. |
+| 01/12/2026 | Product Owner (`@product-owner`) | Resolved `OQ-001`–`OQ-006` following human review and promoted status to `Approved (Human Review Complete)`: locked `context/models.yaml` LUT + Python fallback constants and Phase 2 thresholds (`0.90` `tasks-review`, `0.85` `test-plan-review`/`sprint-review`, narrow-only `final-holistic-review`); adopted hybrid circuit-breaker persistence (`.git/.decision-circuit.json` + orchestrator `HANDOFF.md` banner); locked `decisions=<calls>/$<usd>[/degraded]` trailer grammar; added Phase 3 pre-gate/advisory fallback and anti-bypass safeguards (`REQ-RES-004`, `REQ-UC3-003`); included `context/docs/rhythm-of-delivery.md` explicitly in `REQ-DOC-002`. |
