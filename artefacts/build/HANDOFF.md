@@ -1,21 +1,23 @@
 # Handoff: System-One Decision Engine Integration (`feat/system-one`)
 
 **From**: @orchestrator
-**To**: @functional-tester
+**To**: @human-operator
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-4 (Sprint 3 SYS1-008..SYS1-011 + S3-5 complete; ready for final MVP Sprint 4)
+**Phase**: sprint-4 (MVP Sprints 0–4 complete; ready for PR / quality review)
 **Status**: ready
 
 ---
 
 ## Summary
 
-Sprint 3 (`SYS1-008`, `SYS1-009`, `SYS1-010`, `SYS1-011`, `S3-5`) is complete on `feat/system-one`:
-- `SYS1-008`: Updated `logging-template.md`, `tasks-doc-template.md`, `handoff-template.md`, and `commit-message-template.md` for `decision-log.jsonl`, `Decision-Mode:`, and `decisions=`.
-- `SYS1-009`: Extended `prepare-commit-msg.py` with `.git/.decisions-watermark.json` incremental delta rollup and `decisions=<calls>/$<usd>[/degraded]` trailer injection (`21 passed`).
-- `SYS1-010`: Extended `workspace_conventions.py` with `decisions=` trailer regex and 14-field `kebab-case` `decision-log.jsonl` validation (`120 passed`).
-- `SYS1-011` + `S3-5`: Wired 4-level `decision-mode` precedence and `ADR-004` DoD governance into `agents-md.yaml`, added `Sys1 Decision Engine ROI` to `tokenomics-audit.md`, synced `workflow-standards.md`, and regenerated all 31 adapter projections.
+MVP Sprints 0–4 (`SYS1-000` through `SYS1-017`) are complete on `feat/system-one`. Sprint 4 delivered:
+- `SYS1-012`: Phase 1 1:1 co-located gates and `kebab-case` rubrics under `context/scripts/decisions/gates/` (`prune`, `fitness`, `triage`; 17 passed).
+- `SYS1-013`: `context/skills/system-one-decisions.md` and `context/agents/orchestrator.md` wiring (`ADR-002`/`003`/`004`).
+- `SYS1-014`: Operational repo documentation (`README.md`, `context/README.md`, `context/workflows/README.md`, `context/scripts/validators/README.md`).
+- `SYS1-015`: Book-manuscript framework docs (`agentic-framework.md`, `agentic-framework-reference.md`, `rhythm-of-delivery.md`) with `Sys0`/`Sys1`/`Sys2` division of labour and SemVer `MINOR` bumps.
+- `SYS1-016`: Comprehensive full-harness expansion of `artefacts/architecture/architecture-harness.md`.
+- `SYS1-017`: Full adapter regeneration, validator suite, and `pytest` verification.
 
 ---
 
@@ -23,11 +25,13 @@ Sprint 3 (`SYS1-008`, `SYS1-009`, `SYS1-010`, `SYS1-011`, `S3-5`) is complete on
 
 | ID | Task | Status | Notes |
 |----|------|--------|-------|
-| SYS1-000..007 | Sprints 0–2 + BUG-001 | complete | Committed `ae0c55b`..`1a1f8a3` |
-| SYS1-008 | Sprint 3: Templates (`logging`, `tasks`, `handoff`, `commit-message`) | complete | All validators pass |
-| SYS1-009 | Sprint 3: `prepare-commit-msg.py` `.decisions-watermark.json` + `decisions=` | complete | 21/21 `test_runtime_telemetry.py` |
-| SYS1-010 | Sprint 3: `workspace_conventions.py` `decisions=` regex + `decision-log.jsonl` | complete | 120/120 `test_validators.py` |
-| SYS1-011 + S3-5 | Sprint 3: `agents-md.yaml`, `tokenomics-audit.md`, `workflow-standards.md` | complete | 31 projections regenerated, `adapter_drift.py` clean |
+| SYS1-000..011 | Sprints 0–3 + BUG-001 | complete | Committed `ae0c55b`..`ca87ae7` |
+| SYS1-012 | Sprint 4: Phase 1 MVP 1:1 co-located gates (`prune`, `fitness`, `triage`) | complete | 17/17 `test_decision_gates_p1.py` |
+| SYS1-013 | Sprint 4: `system-one-decisions.md` + `orchestrator.md` wiring | complete | `agent_definitions.py` & `adapter_drift.py` pass |
+| SYS1-014 | Sprint 4: Operational repo docs (`README.md`, `context/README.md`, etc.) | complete | `tech_writing.py` & `verify_typst_formatting.py` pass |
+| SYS1-015 | Sprint 4: Book-manuscript framework docs (`agentic-framework*.md`, `rhythm-of-delivery.md`) | complete | `tech_writing.py` & `verify_typst_formatting.py` pass |
+| SYS1-016 | Sprint 4: Full-harness expansion of `architecture-harness.md` | complete | `tech_writing.py` & `verify_typst_formatting.py` pass |
+| SYS1-017 | Sprint 4: Full MVP verification sweep | complete | `generate_adapters.py -a`, all validators, full `pytest` pass |
 
 ---
 
@@ -35,12 +39,7 @@ Sprint 3 (`SYS1-008`, `SYS1-009`, `SYS1-010`, `SYS1-011`, `S3-5`) is complete on
 
 | ID | Task | Priority | Depends On |
 |----|------|----------|------------|
-| SYS1-012 | Sprint 4: Phase 1 MVP 1:1 co-located gates (`prune`, `fitness`, `triage`) | critical | SYS1-007 |
-| SYS1-013 | Sprint 4: `context/skills/system-one-decisions.md` + `orchestrator.md` wiring | high | SYS1-011, SYS1-012 |
-| SYS1-014 | Sprint 4: Operational repo docs (`README.md`, `context/README.md`, etc.) | medium | SYS1-003, SYS1-013 |
-| SYS1-015 | Sprint 4: Framework manuscript docs (`agentic-framework*.md`, `rhythm-of-delivery.md`) | medium | SYS1-013 |
-| SYS1-016 | Sprint 4: Expand `architecture-harness.md` to full harness architecture | high | SYS1-013 |
-| SYS1-017 | Sprint 4: Final MVP verification sweep | critical | SYS1-014..016 |
+| REV-MVP | Human review / `build` quality-review & PR (`feat/system-one` -> `main`), or proceed to Post-MVP Sprints 5–6 (`SYS1-018`–`SYS1-022`) | high | SYS1-017 |
 
 ---
 

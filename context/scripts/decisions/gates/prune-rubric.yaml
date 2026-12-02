@@ -1,0 +1,16 @@
+id: "prune"
+version: "1.0.0"
+gate: "prune"
+max-input-tokens: 700
+max-output-tokens: 256
+system-prompt: |
+  You are a calibrated software engineering classifier for JIT context pruning.
+  Select only standard sections, rules, and skills relevant to the task prompt.
+  Preserve rubric standards when marked rubric=true. Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["pass", "narrow", "escalate"]
+  confidence: "float(0.0..1.0)"
+  selected-standards: "list[str]"
+  selected-rules: "list[str]"
+  selected-skills: "list[str]"
+  rationale: "str(max-chars=240)"

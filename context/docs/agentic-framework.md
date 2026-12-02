@@ -1,10 +1,10 @@
 # Hive Mind: Designing an Orchestration Framework for Multi-Agent Software Delivery
 
 **Document Status**: Draft  
-**Version**: 0.5.0  
-**Last Updated**: 15 September 2026  
-**Word Count**: ~3,500 words  
-**Reading Time**: ~15 minutes
+**Version**: 0.7.0  
+**Last Updated**: 2 December 2026  
+**Word Count**: ~4,300 words  
+**Reading Time**: ~18 minutes
 
 **Companion**: *Hive Mind: Framework Reference* (`context/docs/agentic-framework-reference.md`)
 
@@ -40,7 +40,7 @@ Three strategic ideas shape every structural decision: if it matters, it should 
 
 **Everything important is code.** Specifications, rules, agent definitions, workflows, templates, and handoffs are all versioned artefacts in the repository. The `context/` directory is the codified operating model. If knowledge is not committed and governed, it drifts, and drifted context degrades agent output more reliably than a weak model does.
 
-**Optimise for Autonomy, Tokenomics, and Intent Preservation.** These three Non-Functional Requirements (NFRs) replace the legacy iron triangle of Time, Cost, and Scope. Autonomy measures how long an agentic system can run without human intervention. Tokenomics measures the fully loaded cost of verifying output, not just generating it. Intent Preservation ensures human design intent survives delegation and context compaction. The framework's operating triangle balances these three axes.
+**Optimise for Autonomy, Tokenomics, and Intent Preservation.** These three Non-Functional Requirements (NFRs) replace the legacy iron triangle of Time, Cost, and Scope. Autonomy measures how long an agentic system can run without human intervention. Tokenomics measures the fully loaded cost of verifying output, not just generating it. Intent Preservation ensures human design intent survives delegation and context compaction. The framework balances these three axes by routing deterministic assertions to zero-token scripts (`Sys0`), context pruning and structured gating to sub-1k-token decision models (`Sys1`), and open-ended synthesis to generative agents (`Sys2`).
 
 **Context durability has higher leverage than code quality.** Code quality is downstream of context quality. An agent that receives a clear handoff, a focused task, and the correct rules will produce better code than a capable agent operating blind. The critical path is usually context plus workflow, not model capability; a better model with poor context loses to a weaker model with strong context. The framework treats documentation, tasks, and handoffs as first-class deliverables, not optional support material.
 
@@ -54,7 +54,7 @@ Three strategic ideas shape every structural decision: if it matters, it should 
 
 **Speed and rigour are sequenced, not opposed.** The New DevX workflow sequences four phases (Prototype, Specify, Build, Deploy), each with a different standard of rigour matched to its purpose. Not all work needs 15 agents and mandatory quality gates. `prototype.yaml` provides fast iteration with minimal agents and no gates, because exploration matters more than engineering discipline when prototyping. `build.yaml` provides the full TDD cycle with parallel specialists, review sequencing, and coverage gates, because production quality is non-negotiable for deployed code. The workflow determines the rigour.
 
-**Humans govern above the loop.** TDD phases, coverage gates, browser screenshots, review agents, and pre-commit validators bias the framework toward outputs that can be checked rather than merely asserted. An agent reporting "all tests pass" is not evidence. A command's stdout showing green is. Human attention moves from reviewing every line to designing the verification systems, classifying risk, and intervening where automated checks are insufficient.
+**Humans govern above the loop.** TDD phases, coverage gates, browser screenshots, `Sys0` pre-commit validators, `Sys1` calibrated review gates, and `Sys2` specialist reviewers bias the framework toward outputs that can be checked rather than merely asserted. An agent reporting "all tests pass" is not evidence. A command's stdout showing green is. Human attention moves from reviewing every line to designing the verification systems, calibrating confidence thresholds, classifying risk, and intervening where automated checks escalate.
 
 **The constraint keeps moving.** Accelerating code generation does not eliminate bottlenecks; it relocates them. The binding constraint will migrate from code to review, from review to deployment, from deployment to intent clarity. The operating model must follow the constraint, not defend a fixed process. The `continuous-improvement` workflow is the mechanism for this: in incident mode, failures are traced through a causal chain (symptom, mechanism, file, gap) to a fixable defect in the framework itself; in retrospective mode, commit telemetry, interruption logs, and incident patterns are parsed to surface recurring weaknesses in rules, standards, or templates. Both modes target the coordination and verification systems, not just the code those systems govern.
 
@@ -149,6 +149,64 @@ An agent executing a simple Python task needs the 15-token rule that says "run t
 
 ---
 
+## The Three-System Division of Labour
+
+Generative language models excel at open-ended synthesis, yet paying a large reasoning model to verify deterministic invariants or read bloated context files wastes tokens and degrades focus. The framework resolves this by partitioning cognitive and verification work across three complementary execution layers.
+
+| System | Mechanism | Architectural Role | Token Budget |
+| :--- | :--- | :--- | :--- |
+| **System-Zero (`Sys0`)** | Python AST, regex, schema, secret, and path validators (`context/scripts/validators/`), plus deterministic `protected-paths` globs in `context/models.yaml` | **Asserts invariants and tests those assertions.** Binary, structural rules are checked in code with zero ambiguity. | `0` tokens |
+| **System-One (`Sys1`)** | Calibrated structured decision CLI (`context/scripts/decisions/decide.py`) backed by `tiers.decision` in `context/models.yaml` and 1:1 co-located `<gate>.py` + `<gate>-rubric.yaml` pairs | **Prunes the context space.** Bounded semantic classification filters candidate context, screens task fitness, triages failures off-context, and gates routine reviews before synthesis starts. | `<= 1,000` tokens (`NFR-003`) |
+| **System-Two (`Sys2`)** | Frontier and workhorse IDE/CLI agents (`small`, `medium`, `large`, `thinking` tiers) | **Performs generative problem-solving.** Open-ended design, code and test authorship, nuanced judgement, and all escalated reviews operate over the pruned context. | `80k` to `1M` tokens |
+
+```mermaid
+---
+title: Three-System Decision and Escalation Flow
+---
+flowchart TD
+    Call["Orchestrator or Hook invokes decide.py"] --> Mode{"Resolve decision-mode"}
+    Mode -->|"off"| Sys2["Route to Sys2 Generative Agent"]
+    Mode -->|"system-one"| Protected{"Sys0 protected-paths matched?"}
+    Protected -->|"Yes"| Sys2
+    Protected -->|"No"| Invoke["Sys1 DecisionProvider SDK (<= 1,000 tokens)"]
+    Invoke -->|"HTTP 200 + Valid Schema"| LogOK["Append decision-log.jsonl"]
+    LogOK --> Conf{"Confidence >= Gate Threshold?"}
+    Conf -->|"Yes"| Verdict["Return short-circuit / narrow / pass"]
+    Conf -->|"No"| Sys2
+    Invoke -->|"Transient: 429 / 5xx / Timeout"| Retry{"Attempts < 3?"}
+    Retry -->|"Yes"| Backoff["Bounded Backoff (0.5s base, cap 10s)"]
+    Backoff --> Invoke
+    Retry -->|"No"| Degrade["Surface Error + Append degraded record"]
+    Invoke -->|"Hard Fault: 401 / 402 / Invalid Schema"| Degrade
+    Degrade --> Handoff["Orchestrator logs verbatim error in HANDOFF.md"]
+    Handoff --> Repeat{"Repeated Failure?"}
+    Repeat -->|"Yes"| Escalate["Escalate to Human Operator"]
+    Repeat -->|"No"| Sys2
+```
+
+
+### Tokenomics and Calibration Trade-Offs
+
+In agentic software delivery, the cost of verifying output exceeds the cost of generating it. Flooding a `Sys2` context window with every standard, full stack traces, or redundant specialist panels raises inference spend whilst diluting attention. Pushing verification down the stack restores the balance across Autonomy, Tokenomics, and Intent Preservation:
+
+- **Move binary invariants to `Sys0`**: Format rules, secret detection, import boundaries, and test-style checks cost `0` tokens when executed by pre-commit scripts rather than LLM reviewers.
+- **Move classification and pruning to `Sys1`**: Phase 1 gates keep `Sys1` prompts within `<= 1,000` tokens (`max-input-tokens: 700` in Phase 1 rubrics) so `prune` caps injected subagent context below `2,500` tokens, `fitness` screens `small-task.yaml` heuristics (`H1` to `H8`) with deterministic `RED` overrides, and `triage` condenses repeated failures off-context below `300` tokens (`ADR-001`).
+- **Calibrate review gating with hard `Sys0` guardrails**: Confidence thresholds live in `tiers.decision.gates` inside `context/models.yaml` (`0.90` for `tasks-review`; `0.85` for `test-plan-review` and `sprint-review` narrowing). High-risk decisions cannot be short-circuited away: `final-holistic-review` enforces `narrow-only: true` so at least one `Sys2` specialist always reviews the release, and any file matching `tiers.decision.protected-paths` (migrations, auth, security, `openapi.yaml`, `secrets.md`, validators) escalates unconditionally to the full `Sys2` panel regardless of `Sys1` confidence (`ADR-007`).
+
+All `Sys1` provider routing (`openrouter` wrapping TypeSafe Jev, direct `typesafe`, `local` open-weights such as `so1`, and `noop`) resolves through `context/models.yaml` and official SDK adapters under `context/scripts/decisions/providers/`, leaving `context/workflows/*.yaml` free of vendor URLs or provider-forked workflow files (`ADR-001`).
+
+### Fault Transparency and DoD Governance
+
+External decision providers fail through rate limits, transient outages, expired keys, or exhausted credits (`HTTP 402`). Concealing those faults behind hidden `.git/` circuit-breaker state or silent auto-approvals corrupts quality gates. The framework handles faults statelessly and visibly (`ADR-003`):
+
+- **Transient faults (`HTTP 429`, `HTTP 5xx`, timeouts, connection errors)**: `decide.py` runs bounded exponential backoff up to `3` attempts (`0.5s` base, `1.5s`, capped at `10.0s`) before failing over to `Sys2` with `action: "escalate-ide"` and `degraded: true`.
+- **Hard failures (`HTTP 401`, `HTTP 402`, invalid schema, configuration error)**: `decide.py` performs zero retries. It surfaces the redacted verbatim provider error on `stderr` and in the JSON `error-message` field, appends a `degraded` record with `http-status` to `artefacts/build/metrics/decision-log.jsonl`, and returns `action: "escalate-ide"` (`exit 0`).
+- **Durable `HANDOFF.md` logging and escalation**: Whenever `decide.py` degrades, `@orchestrator` logs `**Decision-Mode**: degraded (...)`, the verbatim error, and `Sys2` fallback confirmation in `artefacts/build/HANDOFF.md`. If `Sys1` fails across consecutive turns, `@orchestrator` halts autonomous retries, records an interruption entry in `artefacts/build/interruptions/{task-id}.jsonl`, and escalates to the human operator.
+
+Execution mode resolves deterministically across four levels (`ADR-002`): CLI flag or environment variable (`--decision-mode`, `DECISION_MODE`), branch override in `artefacts/build/tasks-{branch}.md` or `HANDOFF.md`, repository default in `.agent-targets` (`decision-engine=` and `decision-mode=`), and a safe fallback to `off` (`noop`). Adherence is governed by each workflow's Definition of Done (DoD) rather than brittle pre-commit diff blockers (`ADR-004`). Both `decision-mode=off` and any `Sys1` fault fail open to `Sys2` and fail closed on quality: they never emit `APPROVED`, `short-circuit`, or a skipped `gate: true` review. Setting `decision-mode=off` legitimately requires recording the rationale in `HANDOFF.md` and completing the underlying evaluation in `Sys2`.
+
+---
+
 ## The Agent Roster
 
 The framework defines 15 specialised agents, organised by kind of judgement rather than technology alone:
@@ -212,9 +270,9 @@ Production workflows combine these. **Design** adds one parallel phase (database
 
 Context compaction during active work is a routine occurrence in long-running agent sessions: all accumulated state vanishes and the next agent starts from zero. The framework treats this systemised forgetfulness as a first-class design concern rather than an edge case.
 
-Workflow YAMLs include a `state_recovery` section with the workflow-specific files an orchestrator reads to reconstruct its position; the generic recovery steps live in `orchestrator.md` §State Recovery Protocol. Every agent handoff writes durable state to disk. The `HANDOFF.md` file records the active phase *before* agents are spawned, not after they report back. This ensures the phase survives even if compaction occurs during execution.
+Workflow YAMLs include a `state_recovery` section with the workflow-specific files an orchestrator reads to reconstruct its position; the generic recovery steps live in `orchestrator.md` §State Recovery Protocol. Every agent handoff writes durable state to disk. The `HANDOFF.md` file records the active phase *before* agents are spawned, not after they report back, alongside the active `**Decision-Mode**` status and any degraded-mode rationale (`ADR-004`). This ensures both phase and governance state survive compaction during execution.
 
-Agent session telemetry is recorded in git commits via a `prepare-commit-msg` hook. This multi-runtime token extractor reads telemetry from Antigravity (SQLite protobuf), GitHub Copilot (JSONL), Claude Code (JSONL), and Codex, using per-runtime watermark files for incremental delta computation. It injects `tokens=<in>K/<out>K` into every `Agent-Session:` commit trailer, and never blocks the commit on extraction failure. Token usage, duration, and interaction count are all reconstructable from `git log`, eliminating the need for a separate metrics database.
+Agent session telemetry is recorded in git commits via a `prepare-commit-msg` hook. This multi-runtime token extractor reads `Sys2` telemetry from Antigravity (SQLite protobuf), GitHub Copilot (JSONL), Claude Code (JSONL), and Codex, using per-runtime watermark files for incremental delta computation. It injects `tokens=<in>K/<out>K` into every `Agent-Session:` commit trailer, and never blocks the commit on extraction failure. For `Sys1` decisions, `context/scripts/decisions/telemetry.py` appends one `kebab-case` JSONL record per invocation to `artefacts/build/metrics/decision-log.jsonl`, and `prepare-commit-msg.py` uses `.git/.decisions-watermark.json` to append `decisions=<calls>/$<usd>[/degraded]` whenever `Sys1` calls occurred since the previous commit (`ADR-006`). Token usage, `Sys1` decision spend, duration, and interaction count are all reconstructable from `git log`, eliminating the need for a separate metrics database.
 
 The overhead is real: pre-spawn handoff writes, `state_recovery` blocks in every workflow, telemetry in every commit. The justification is straightforward: a single failed recovery (agents re-reading entire codebases, duplicating completed work, losing review context) wastes more tokens than the cumulative cost of pre-emptive state recording. Durable context is also the primary defence against the comprehension gap, where agent throughput outpaces the organisation's ability to understand what changed. If the trail of decisions is inspectable, both agents and humans can reconstruct what happened without relying on conversation memory.
 
@@ -230,14 +288,14 @@ The framework ships 14 output templates, 8 rule-mapped pre-commit validators, an
 
 | Validator | Rule / Purpose | How it works |
 |-----------|----------------|-------------|
-| `workspace_conventions.py` | `workspace-conventions.md` | Reads `.git/COMMIT_EDITMSG` to validate conventional commit format, imperative mood, and `Agent-Session:` trailers with co-author. Validates `artefacts/build/metrics/*.jsonl` event schemas, interruption log schemas (`artefacts/build/interruptions/{task-id}.jsonl`), and output file paths. |
+| `workspace_conventions.py` | `workspace-conventions.md` | Reads `.git/COMMIT_EDITMSG` to validate conventional commit format, imperative mood, and `Agent-Session:` trailers (including optional `decisions=` telemetry) with co-author. Validates `artefacts/build/metrics/*.jsonl` event schemas (both `session-log.jsonl` and 14-field `kebab-case` `decision-log.jsonl`), interruption log schemas (`artefacts/build/interruptions/{task-id}.jsonl`), and output file paths. |
 | `tech_writing.py` | `tech-writing.md` | Scans files for American spellings (`color`, `behavior`, `organize`, `center`, `license`, `artifact`) and enforces British English. Validates EARS syntax in requirements files. |
 | `ui_dev.py` | `ui-dev.md` | Scans frontend code to prohibit `!important`, raw hex colours, multiple CSS files, and off-barrel Heroicon imports; enforces DaisyUI semantic tokens and spacing scales. |
 | `supabase.py` | `supabase-operations.md` (skill) | Scans imports to prohibit `import supabase` outside database services/stores. Verifies SQL migrations insert audit records into `schema_migrations`. |
 | `testing.py` | `testing.md` | Enforces Detroit-school outcome-based testing by prohibiting interaction assertions (`mock.assert_called_once_with`) on internal collaborators unless marked with `# io-boundary`. |
 | `typescript_environment.py` | `typescript-environment.md` | Prohibits `package-lock.json` (enforces Yarn Berry), validates strict compiler flags in `tsconfig.json`, and verifies workspace declarations. |
 | `ui_testing.py` | `ui-testing.md` | Prohibits full `puppeteer`, `playwright`, and `cypress` in UI package dependencies, requiring lightweight `puppeteer-core`. |
-| `secrets.py` | `secrets.md` | Scans files for private key blocks, committed API keys, and credentialed `.env` files. |
+| `secrets.py` | `secrets.md` | Scans files for private key blocks, committed API keys, and git-tracked or staged `.env` files while permitting gitignored local `.env` files alongside `.env.template`. |
 | `framework_docs_staleness.py` | Utility | Queries `git diff --cached` for staged `context/` files. If any are found, blocks unless `agentic-framework-reference.md` is also staged; warns if `agentic-framework.md` is missing. Bypassed with `[docs-ok]`. |
 | `agent_definitions.py` | Utility | Validates agent definition frontmatter, required fields, and verifies that all referenced standards, rules, and skills exist — in the frontmatter and in the body's `Source` cells and `file.md §section` citations. |
 | `adapter_drift.py` | Utility | Regenerates all adapter projections in-memory and compares against on-disk files to detect drift. |
@@ -253,7 +311,7 @@ Validators are activated in host repositories during project bootstrap (`bootstr
 
 **This is not an application architecture.** It does not prescribe service boundaries, data models, or UI patterns. It prescribes how agents coordinate whilst building those things.
 
-**Rule compliance is probabilistic.** Injecting a rule into a spawn prompt does not guarantee the agent will follow it. Models sometimes ignore injected instructions, particularly under context pressure. Validators catch some violations post-hoc, but real-time enforcement during agent execution is not currently possible.
+**Rule compliance is probabilistic.** Injecting a rule into a spawn prompt does not guarantee the agent will follow it. Models sometimes ignore injected instructions, particularly under context pressure. `Sys0` pre-commit validators and `Sys1` pre-gate screens catch many violations before commit, and `Sys2` review gates catch deeper defects whenever `decision-mode=off` or `Sys1` degrades, though continuous real-time enforcement inside every model step remains out of reach.
 
 **Personal agent settings and memories undermine framework authority.** Most agent runtimes load user-level configuration before project-level files. Claude Code reads `~/.claude/CLAUDE.md` and accumulated session memories before it reads the project's `CLAUDE.md` or `AGENTS.md`. Cursor reads user-scoped rules and settings before workspace rules. This means personal preferences, habits, and stale memories can silently override framework rules, standards, and workflows. The framework cannot enforce its operating model if the runtime has already loaded contradictory instructions at higher precedence.
 
@@ -305,9 +363,10 @@ The framework's design principles are not novel; they adapt ideas from distribut
 - [GitHub Repository](https://github.com/Schmoiger/start-here): framework source code and adapters
 - `context/docs/agentic-framework-reference.md`: directory-level reference map
 - `context/README.md`: framework entry point
-- `context/docs/agentic-framework-reference.md`: workflows, coordination patterns, portability adapters
 - `context/standards/context-framework.md`: context theory
 - `context/agents/orchestrator.md`: orchestrator behaviour
+- `context/skills/system-one-decisions.md`: `Sys1` decision engine CLI, fault handling, and DoD governance
+- `context/models.yaml`: canonical model tiering, `tiers.decision` thresholds, and `Sys0` `protected-paths`
 
 ---
 
@@ -319,5 +378,6 @@ The framework's design principles are not novel; they adapt ideas from distribut
 | 0.4.0   | 2026-09-12 | Editorial | Document skills layer in design principles, layer model, source-of-truth hierarchy, and the rules/standards/skills split section. |
 | 0.5.0   | 2026-09-15 | AS        | Restate rules/skills/standards split by verification mechanism: rules verified at zero token cost by code; skills verified by LLM-as-a-judge; standards serve as judge rubrics. Update rule overhead to ~1,300 tokens (<1% of 128k–200k windows). Add `python-scripting` skill as third-agent example. Update `adapter_drift.py` description to reflect that all generated projections are gitignored. |
 | 0.6.0   | 2026-09-11 | AS        | Add `context/workflows/agents-md.yaml` as authoritative source of truth for AGENTS.md content. Document token-efficient, DRY generation from YAML source with dynamic Runtime Context bullets from `.agent-targets`. Update Source of Truth Hierarchy and Adapters section. |
+| 0.7.0   | 2026-12-02 | @documentation | Formalise `Sys0` / `Sys1` / `Sys2` division of labour, tokenomics iron-triangle trade-offs, calibrated thresholds and `protected-paths`, bounded backoff and `HANDOFF.md` escalation (`ADR-003`), workflow DoD governance (`ADR-004`), and `decision-log.jsonl` / `decisions=` telemetry (`ADR-006`). |
 
 <!-- typst-skip-end -->

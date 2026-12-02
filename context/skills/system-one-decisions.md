@@ -1,0 +1,123 @@
+---
+name: system-one-decisions
+description: Procedural skill for System-One (Sys1) calibrated decision gates via decide.py, decision-mode precedence, ADR-003 fault backoff and escalation, and ADR-004 DoD governance.
+globs: [".agent-targets", "context/models.yaml", "context/scripts/decisions/**", "artefacts/build/HANDOFF.md"]
+---
+
+# System-One Decisions Skill
+
+---
+
+## Overview
+
+This skill defines the operational procedure for invoking System-One (`Sys1`) calibrated decision gates (`context/scripts/decisions/decide.py`), resolving `decision-mode`, handling provider faults (`ADR-003`), and enforcing Definition-of-Done (DoD) governance (`ADR-004`).
+
+- **Layer division**: `Sys0` enforces deterministic invariants and `protected-paths` globs; `Sys1` executes fast, token-bounded structured classification (`tiers.decision` in `context/models.yaml`); `Sys2` performs generative problem-solving and asserts quality gates.
+- **Single canonical workflows (`ADR-001`)**: Workflows live once in `context/workflows/*.yaml` with zero `*-jev.yaml` forks. Provider routing (`openrouter`, `typesafe`, `local`, `noop`), model slugs, and thresholds resolve from `context/models.yaml` (`context/scripts/decisions/config.py`).
+- **Naming invariant (`ADR-002`)**: Use `snake_case` for Python scripts, modules, and Python identifiers; use `kebab-case` everywhere else (YAML keys/filenames, Markdown fields, CLI flags, and `.agent-targets` keys).
+
+---
+
+## 1. Decision-Mode Resolution & DoD Governance
+
+### Four-Level Precedence (`ADR-002`)
+
+Resolve `{decision-mode}` (`system-one` | `off`) deterministically via `context/scripts/decisions/mode.py` (or `uv run python context/scripts/decisions/decide.py status`) in strict precedence order:
+
+1. **CLI flag or environment variable**: `--decision-mode` / `--provider` flags, or `DECISION_MODE` / `DECISION_ENGINE` environment variables.
+2. **Branch override**: `Decision-Mode: <system-one|off>` in `artefacts/build/tasks-{branch}.md`, or `**Decision-Mode**: <system-one|off>` in `artefacts/build/HANDOFF.md`.
+3. **Repository default**: `decision-mode=` and `decision-engine=` entries in `.agent-targets` (legacy bare runtime lines such as `cline` default to `decision-mode=off`).
+4. **Safe fallback**: `decision-mode=off` with `provider=noop`.
+
+### Definition-of-Done Governance (`ADR-004`)
+
+Adherence to `decision-mode` is governed by the active workflow phase's Definition of Done rather than pre-commit diff blockers:
+
+- **Fail-open to `Sys2`, fail-closed on quality**: `decision-mode=off` and any `Sys1` fault route evaluation to `Sys2` and never return `APPROVED`, `short-circuit`, or a skipped `gate: true` review.
+- **DoD rationale requirement**: Legitimately setting or running `decision-mode=off` requires recording the rationale in `artefacts/build/HANDOFF.md` (`**Decision-Mode**: off (...)` and `**Decision-Mode Status & Rationale**` per `context/templates/handoff-template.md`) and completing the underlying check via `Sys2`.
+- **No fabricated telemetry**: Only `decide.py` (`context/scripts/decisions/telemetry.py`) appends records to `artefacts/build/metrics/decision-log.jsonl`. Agents MUST NOT hand-write `decision-log.jsonl` records.
+
+---
+
+## 2. CLI Contract (`decide.py`)
+
+Invoke the decision engine via `uv run python context/scripts/decisions/decide.py <subcommand> [options]`. It loads missing repo-root `.env` keys automatically (`env_loader.py`), writes a single JSON object to `stdout`, and prints redacted human diagnostics to `stderr`.
+
+| Subcommand | Flags | Exit Codes | Purpose |
+| :--- | :--- | :--- | :--- |
+| `evaluate` | `--gate {prune,fitness,triage,review-gate,derive-drift,compliance,safety}`, `--build-gate <name>`, `--input <path\|->`, `--decision-mode {system-one,off}`, `--provider <name>`, `--task-id <id>`, `--workflow <name>`, `--branch <name>` | `0` (verdict or `escalate-ide`), `2` (invalid args or missing input) | Execute a `Sys1` gate rubric with transient backoff or clean `escalate-ide` degradation. |
+| `preflight` | `--provider <name>`, `--timeout <sec>`, `--offline-ok` | `0` (ready), `1` (missing key, unreachable endpoint, or `HTTP 402`) | Validate `.env` credentials, endpoint reachability, and live account credits. |
+| `status` | `--branch <name>` | `0` | Print resolved `decision-mode`, precedence `source`, `decision-engine`, and `model`. |
+
+### `evaluate` JSON Output Contract
+
+```json
+{
+  "action": "short-circuit | narrow | pass | block | escalate-ide | advisory-warn",
+  "decision-mode": "system-one | off",
+  "provider": "openrouter | typesafe | local | noop",
+  "model": "typesafe/jev-latest",
+  "confidence": 0.94,
+  "threshold": 0.90,
+  "degraded": false,
+  "http-status": null,
+  "error-message": null,
+  "reason": "confidence-met",
+  "payload": {},
+  "tokens-in": 412,
+  "tokens-out": 68,
+  "spend-usd": 0.0003,
+  "latency-ms": 385
+}
+```
+
+**Routing invariant**: Whenever `decision-mode == "off"`, `degraded == true`, `confidence < threshold`, or a `Sys0` `protected-paths` glob matches, `action` is strictly `escalate-ide` (or `advisory-warn` for Phase 3 offline pre-commit checks) and never `short-circuit` or `pass` for a `gate: true` phase.
+
+---
+
+## 3. Phase 1 Gates
+
+Phase 1 gates live 1:1 alongside their YAML rubrics in `context/scripts/decisions/gates/` (`ADR-001`), keeping `Sys1` input payloads within `<= 1,000` tokens (`max-input-tokens: 700` in Phase 1 rubrics; `MAX_SYS1_INPUT_TOKENS = 1000` in `gates/__init__.py`).
+
+| Gate | Implementation & Rubric | Trigger | Bounded Output & Fail-Safe |
+| :--- | :--- | :--- | :--- |
+| `prune` | `gates/prune.py` + `prune-rubric.yaml` | Compiling subagent prompts (`REQ-UC1-001`) | `< 2,500` injected tokens; keeps identical `baseline_citations` / `rubric: true` citations between implementer and reviewer. |
+| `fitness` | `gates/fitness.py` + `fitness-rubric.yaml` | Entering `small-task.yaml` (`REQ-UC1-002`) | `GREEN` / `AMBER` / `RED` + `lean-away-items`; deterministic `H1`–`H8` `RED` overrides weaker `Sys1` verdicts; never waives human `hitl` `APPROVED`. |
+| `triage` | `gates/triage.py` + `triage-rubric.yaml` | Subagent failure or escalation (`REQ-UC1-003`) | `< 300` token summary off-context; sets `same_root_failure` and classifies `resolve_dispatch`, `resolve_document`, or `forward_to_human`. |
+
+### Procedure per Gate
+
+- **`prune` (`prune_context` / `--gate prune`)**: Pass the task prompt, candidate standard sections, rules, and skills. Ensure paired reviewers receive the same rubric citations (`orchestrator.md` § Standards Resolution). When `off` or `degraded`, `prune_context` preserves baseline/rubric citations within `token_budget=2500`.
+- **`fitness` (`screen_fitness` / `--gate fitness`)**: Supply task summary and `H1`–`H8` metrics against `context/workflows/small-task.yaml`. Present the typed verdict (`GREEN`/`AMBER`/`RED`) and any `R1`–`R7` lean-away items to the human; always require explicit human `APPROVED` on `hitl`.
+- **`triage` (`triage_failure` / `--gate triage`)**: Pass consecutive raw failure outputs and escalation context off-context instead of injecting full stack traces into the orchestrator prompt. On `off` or `degraded`, deterministic root-line comparison sets `same_root_failure` and defaults `escalation_action` to `forward_to_human`.
+
+---
+
+## 4. Fault Handling & Escalation
+
+`decide.py` is stateless across turns and uses zero hidden `.git/` circuit-breaker files (`ADR-003`).
+
+### Transient Backoff vs Hard Failure
+
+- **Transient errors (`HTTP 429`, `HTTP 5xx`, timeout, connection error)**: `decide.py` applies bounded exponential backoff (up to `retry-max-attempts: 3`, base `0.5s`, delays `0.5s`, `1.5s` capped at `10.0s`) before failing over cleanly to `Sys2` (`action="escalate-ide"`, `degraded=True`).
+- **Hard failures (`HTTP 401`, `HTTP 402`, invalid schema, configuration error)**: `decide.py` does not retry. It prints the redacted verbatim provider error to `stderr` and `error-message`, appends a `degraded` record (`http-status`, `fault-code`, `error`) to `artefacts/build/metrics/decision-log.jsonl`, and returns `action="escalate-ide"` with exit code `0`.
+
+### Orchestrator Logging & Repeated-Failure Escalation
+
+1. **Log degraded state in `HANDOFF.md`**: Whenever `decide.py` or a Phase 1 gate returns `degraded: true`, `@orchestrator` MUST record `**Decision-Mode**: degraded (...)` and populate `**Decision-Mode Status & Rationale**` in `artefacts/build/HANDOFF.md` with the verbatim `error-message`, `http-status`, and `Sys2` fallback confirmation.
+2. **Execute check via `Sys2`**: Never skip the underlying check or emit `APPROVED` / `short-circuit` on degradation; complete the gate or screening in `Sys2`.
+3. **Escalate repeated failures**: If `Sys1` degrades or fails across consecutive turns (or `triage` identifies a repeated `same_root_failure` loop), halt autonomous retries, raise an escalation to the human operator with the verbatim error evidence, and append a record to `artefacts/build/interruptions/{task-id}.jsonl` (`context/templates/logging-template.md` § 2. Interruption Log).
+
+---
+
+## 5. Telemetry & Verification
+
+- **Per-call log**: `artefacts/build/metrics/decision-log.jsonl` records `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome`, plus optional `fault-code` and `error` (`context/templates/logging-template.md` § 3. Decision Log).
+- **Commit trailer rollup**: `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` and appends `decisions=<calls>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0`.
+- **Verification commands**:
+
+```bash
+uv run python context/scripts/decisions/decide.py status
+uv run python context/scripts/decisions/decide.py preflight
+uv run python context/scripts/validators/workspace_conventions.py metrics artefacts/build/metrics/decision-log.jsonl
+```

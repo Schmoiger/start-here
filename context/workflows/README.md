@@ -58,6 +58,7 @@ human approves the diff`"]
     Derive --> Design
 ```
 
+
 Deciding principle (see `context/agents/orchestrator.md` § Intake and
 `small-task.yaml` § fitness): over-formalism is cheap, under-formalism is
 expensive. When unsure, default to the heavier workflow.
@@ -78,6 +79,7 @@ message carries causal chain`"]
     A -->|"cannot reproduce"| E["`Escalate to human`"]
     C -->|"regression"| B
 ```
+
 
 ### Notes for agents
 
@@ -127,12 +129,14 @@ tech-lead (gate)`"]
     O -->|"CHANGES REQUIRED"| G
 ```
 
+
 ### Notes for agents
 
 - **task-planning**: `@tech-lead` decomposes into `artefacts/build/subtask-plan.yaml`. Every subtask carries a command-verifiable AC, a minimal context bundle (line-range references where possible), a `file_scope` disjoint from parallel subtasks, and `max_retries` (default 2). Streams: python / typescript. 
 - **Spark rules**: tdd-red writes failing tests only (bash allowed for `pytest --collect-only` / `yarn test --listTests`); tdd-green implements; tdd-blue refactors with Write removed — no new files during refactor. 
-- **Loop detection**: two consecutive identical failures → level-1 (orchestrator augments the context bundle, one re-spawn) → level-2 (suspend sprint, escalate to the human). Subtasks report COMPLETE/FAILED with exact command output; they never retry independently.
+- **Loop detection**: two consecutive identical failures → level-1 (orchestrator augments the context bundle, one re-spawn) → level-2 (suspend sprint, escalate to the human). Subtasks report COMPLETE/FAILED with exact command output; they never retry independently. When `decision-mode=system-one`, `@orchestrator` uses the `triage` gate (`context/scripts/decisions/gates/triage.py` + `triage-rubric.yaml`) to classify failures off-context.
 - **Quality gates** (in order): tasks-review → coverage-gate (automated, returns to tdd-red) → quality-review (tech-lead) → final-holistic-review (all four reviewers, parallel). Threshold 95% on changed/new files.
+- **System-One (`Sys1`) gating**: When `decision-mode=system-one` is active (`context/skills/system-one-decisions.md`), `decide.py` gates calibrated review transitions (`tasks-review` threshold `0.90` with `allow-zero-reviewer: true`; `test-plan-review` and `sprint-review` `0.85` `narrow-only`; `final-holistic-review` `0.90` `narrow-only`), runs `prune` during context compilation, and runs `compliance` / `safety` pre-commit checks. Files matching `Sys0` `protected-paths` globs in `context/models.yaml` always escalate to the full `Sys2` panel. Under `ADR-004`, `decision-mode=off` or any `Sys1` fault fails open to `Sys2` (never auto-approving `gate: true` transitions) with rationale logged in `artefacts/build/HANDOFF.md`.
 - **Regression** runs **once** after all sprints, scoped to changed modules/interfaces/workflows. Full-suite verification is `full-test.yaml`; cloud deployment is `deploy.yaml` after local-deployment.
 - **docs-cleanup**: archive superseded artefacts, never delete; HANDOFF.md gets a final handoff entry; build/tasks.md status must be current.
 
@@ -153,6 +157,7 @@ optional`"]
     D --> E["`Finalise & publish
 documentation`"]
 ```
+
 
 ### Notes for agents
 
@@ -181,11 +186,12 @@ coders / orchestrator`"]
 agent-incidents.md + portable tasks`"]
 ```
 
+
 ### Notes for agents
 
 - Two modes: **incident** (human reports a failure — one incident per run, proceeds on diagnosis) and **retrospective** (after a deployment or sprint or on demand — multiple findings, but the human decides which to fix at the discuss gate).
 - `@harness-analyst` modes: name the lens in the task prompt (`workflow-analysis` macro or `tokenomics-audit` micro). Spawn twice in parallel with disjoint outputs (efficiency-report.md vs tokenomics-report.md) if both lenses are needed.
-- Retrospective data sources: `interruptions/*.jsonl`, `metrics/session-log.jsonl`, `agent-incidents.md`, and git log Agent-Session lines (`tokens=`, `duration=`, `agents=`, `dispatch=`, `interactions=`, `approvals=`). Aggregate per agent / sprint / task; compute autonomy rate.
+- Retrospective data sources: `interruptions/*.jsonl`, `metrics/session-log.jsonl`, `metrics/decision-log.jsonl`, `agent-incidents.md`, and git log Agent-Session lines (`tokens=`, `decisions=`, `duration=`, `agents=`, `dispatch=`, `interactions=`, `approvals=`). Aggregate per agent / sprint / task; compute autonomy rate.
 - Every finding must lead to a **fixable gap** — no vanity metrics or health scores. Present findings as patterns with evidence, each framed pattern → root cause → proposed fix.
 - In `fix`, standards/rules/templates may be edited directly by the orchestrator (under 50 lines per file); delegate larger changes to coders. `record` updates the incident entry (root cause, fix, commit hash) and appends portable fixes to `tasks-context-framework.md` with rationale, file list, and acceptance criteria.
 
@@ -201,6 +207,7 @@ tech-lead (gate)`"]
     B -->|"staging validated · rollback tested · ≥97%"| C["`Production`"]
     B -->|"failed checks"| A
 ```
+
 
 ### Notes for agents
 
@@ -244,6 +251,7 @@ product-owner · MC questions`"]
     L --> M["`Phase 8 · Finalise & Review Gate
 human APPROVED → promote to artefacts/{category}/derived/`"]
 ```
+
 
 ### Runtime Sequence
 
@@ -301,6 +309,7 @@ sequenceDiagram
     end
 ```
 
+
 | Action | Tool (@ zero token cost) | Agent (@ token spend) |
 |-------|----------------|-------------------|
 | Phase 1 · Discovery + scan | `git ls-files`, language detection, doc globs | Confirms the discovered doc list; writes `repo-profile.md` |
@@ -324,6 +333,7 @@ sequenceDiagram
 - Product derivation includes actor/role discovery from auth/permission evidence
 - Outputs land in `derived/`: drafts are staged in `artefacts/build/derived-spec-working/`, approval promotes to `artefacts/{category}/derived/`; canonical docs are never rewritten
 - Respect scope limits to bound token burn; `max-files` flag surfaces large repos; read the index to target file reads
+- When `decision-mode=system-one` is active, `decide.py --gate derive-drift` classifies existing-spec vs code drift candidates during baseline and verification passes before escalating unresolved deltas to `Sys2`.
 
 ### Commands & Repository Index
 
@@ -361,6 +371,7 @@ ui-designer`"]
 task-planning`"]
 ```
 
+
 ### Notes for agents
 
 - `@product-owner` owns discovery in two modes: interview into `discovery-notes.md`, then formalise into `requirements.md` + `user-stories.md`.
@@ -386,6 +397,7 @@ tech-lead (gate)`"]
 return to phase`"]
 ```
 
+
 ### Notes for agents
 
 - No code changes in this workflow — failures are **reported**, not fixed (fixes belong to the sprint). Report flaky tests separately from genuine failures.
@@ -393,6 +405,8 @@ return to phase`"]
 - Thresholds at the quality gate: 100% pass rate on all three suites; ≥95% coverage on changed feature modules; ≥80% baseline elsewhere.
 - E2E requires at least one screenshot per workflow in `artefacts/test-results/e2e/screenshots/`, and the log must show browser interactions, not just API calls.
 
+
+---
 
 ## prototype.yaml
 
@@ -407,6 +421,7 @@ python-coder + typescript-coder (parallel)`"]
 optional · functional-tester`"]
 ```
 
+
 ### Notes for agents
 
 - Prototype code must NOT go to production. No quality gates exist — review before promoting.
@@ -414,6 +429,8 @@ optional · functional-tester`"]
 - Keep `requirements.md` lightweight — document the core hypothesis, not a spec; `architecture.md` high-level key decisions only, no detailed API specs.
 - Commit after each meaningful milestone — git log is the recovery point. If the prototype succeeds, rewrite with the `build` workflow.
 
+
+---
 
 ## small-task.yaml
 
@@ -431,18 +448,33 @@ orchestrator = default agent`"]
 approve · split · promote`"]
 ```
 
+
 ### Notes for agents
 
 - The `@orchestrator` **is** the implementer here — the only workflow that lifts the "never authorises implementation" boundary. Do not delegate; do not spawn sub-agents; do not combine with other workflows — promotion is the sanctioned exit.
 - **Skill duty**: the work type is not a discriminator — load the matching skill before implementing (python-scripting, typescript-development, database-design, technical-authoring, ui-development, git-subrepo-operations, …). If no skill/standard/rule covers the dominant work class, surface the harness gap — do not improvise.
-- **Fitness pre-flight**: run heuristics H1–H8 (any RED → governing workflow unless the human overrides, recorded in HANDOFF.md), then weigh rubric R1–R7 with the human. When unsure, default heavier.
+- **Fitness pre-flight**: run heuristics H1–H8 (any RED → governing workflow unless the human overrides, recorded in HANDOFF.md), then weigh rubric R1–R7 with the human. When unsure, default heavier. When `decision-mode=system-one` is active, invoke the `fitness` gate (`context/scripts/decisions/gates/fitness.py` + `fitness-rubric.yaml`): deterministic `H1`–`H8` `RED` overrides weaker `Sys1` verdicts, `R1`–`R7` lean-away items are presented to the human, and human `hitl` `APPROVED` is never waived.
 - **Overshoot protocol**: pause and let the human choose approve-grown-scope, split into logical units, or promote (transfer package: HANDOFF.md + `tasks-<branch>.md` stub). Never discard the working tree; never spawn cold.
 - Human approval is the gate and cannot be waived — present the diff, obtain an explicit APPROVED verdict, then commit.
 
 ---
 
+## System-One Decision Gates
+
+All workflows remain single canonical YAML files (`ADR-001`) with zero provider-specific forks (no `*-jev.yaml` files). Provider routing (`openrouter`, `typesafe`, `local`, `noop`), model slugs, gate thresholds, token caps (`max-total-tokens: 1000`), and `Sys0` `protected-paths` globs resolve from `context/models.yaml`.
+
+- **Four-level `decision-mode` precedence** (`context/scripts/decisions/mode.py`):
+  1. CLI flags (`--decision-mode` / `--provider`) or environment variables (`DECISION_MODE` / `DECISION_ENGINE`)
+  2. Branch override in `artefacts/build/tasks-{branch}.md` (`Decision-Mode: <system-one|off>`) or `artefacts/build/HANDOFF.md` (`**Decision-Mode**: <system-one|off>`)
+  3. Repository default `decision-mode=` and `decision-engine=` in `.agent-targets`
+  4. Safe fallback (`decision-mode=off`, `provider=noop`)
+- **1:1 co-located gate-and-rubric conventions (`context/scripts/decisions/gates/`)**: Each Phase 1 gate pairs one `snake_case` Python module with one `kebab-case` rubric YAML: `prune.py` + `prune-rubric.yaml`, `fitness.py` + `fitness-rubric.yaml`, and `triage.py` + `triage-rubric.yaml` (keeping `Sys1` payloads bounded by `MAX_SYS1_INPUT_TOKENS = 1000`, `max-input-tokens: 700`). Additional `decide.py --gate` modes cover `review-gate`, `derive-drift`, `compliance`, and `safety`.
+- **Backoff, escalation, and DoD governance (`ADR-003`, `ADR-004`)**: Transient faults (`HTTP 429`, `5xx`, timeouts) retry up to 3 attempts with bounded exponential backoff (`0.5s`, `1.5s`, capped at `10.0s`) before failing over to `Sys2`; hard faults (`HTTP 401`, `HTTP 402`, invalid schema) fail immediately with redacted diagnostics and route to `Sys2`. Repeated consecutive failures are logged in `artefacts/build/HANDOFF.md` (`**Decision-Mode**: degraded (...)` and `**Decision-Mode Status & Rationale**`) and escalated to the human (`artefacts/build/interruptions/{task-id}.jsonl`). `decision-mode=off` never auto-approves `gate: true` transitions; rationale is recorded in `HANDOFF.md` and the check completes via `Sys2`. See `context/skills/system-one-decisions.md`.
+
+---
+
 ## AGENTS.md content source
 
-The **AGENTS.md** content lives in `agents-md.yaml`. This lightweight YAML file (no phase DAG `name:` key) is the source of truth for AGENTS.md prose sections (Harness Context, Project Context). The Runtime Context section is generator-owned, not authored in the YAML: it is rendered as self-identifying conditional bullets injected from `.agent-targets` (currently cline, gemini, github), each pointing at one runtime's real projection path. The adapter generator (`generate_adapters.py`) reads it directly via `source_file`; the canonical context loader skips it as a workflow.
+The **AGENTS.md** content lives in `agents-md.yaml`. This lightweight YAML file (no phase DAG `name:` key) is the source of truth for AGENTS.md prose sections (Harness Context, Project Context, including the 4-level `decision-mode` precedence, `system-one-decisions.md` skill trigger, and `ADR-004` DoD governance). The Runtime Context section is generator-owned, not authored in the YAML: it is rendered as self-identifying conditional bullets injected from `.agent-targets` (reading `runtimes=` and ignoring `decision-engine=` / `decision-mode=`, with backward compatibility for legacy bare lines), each pointing at one runtime's real projection path. The adapter generator (`generate_adapters.py`) reads it directly via `source_file`; the canonical context loader skips it as a workflow.
 
 **On Add / Edit / Delete**: Edit `agents-md.yaml` sections. Recompile: `uv run python ../scripts/generators/generate_adapters.py -a` and verify output via `diff <generated> <source>`.

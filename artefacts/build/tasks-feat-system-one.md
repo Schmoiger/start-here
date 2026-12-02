@@ -73,12 +73,12 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 | SYS1-009 | critical | completed | SYS1-007 | Extend `prepare-commit-msg.py` with `.git/.decisions-watermark.json` and `decisions=` trailer rollup |
 | SYS1-010 | critical | completed | SYS1-007 | Extend `workspace_conventions.py` with `decisions=` trailer regex and `decision-log.jsonl` metrics validation |
 | SYS1-011 | high | completed | SYS1-002, SYS1-008 | Wire `decision-mode` precedence and DoD governance into `agents-md.yaml` and add `Sys1` ROI section to `tokenomics-audit.md` |
-| SYS1-012 | critical | pending | SYS1-007 | Implement Phase 1 MVP 1:1 co-located gates and rubrics (`prune.py` + `prune-rubric.yaml`, `fitness.py` + `fitness-rubric.yaml`, `triage.py` + `triage-rubric.yaml`) |
-| SYS1-013 | high | pending | SYS1-011, SYS1-012 | Author `context/skills/system-one-decisions.md` and wire Phase 1 invocation, `HANDOFF.md` error/rationale logging, and repeated-failure escalation into `orchestrator.md` |
-| SYS1-014 | medium | pending | SYS1-003, SYS1-013 | Update operational repo documentation (`README.md`, `context/README.md`, `context/workflows/README.md`, `context/scripts/validators/README.md`) |
-| SYS1-015 | medium | pending | SYS1-013 | Update framework manuscript docs (`agentic-framework.md`, `agentic-framework-reference.md`, `rhythm-of-delivery.md`) with `Sys0`/`Sys1`/`Sys2` framing and SemVer `MINOR` bumps |
-| SYS1-016 | high | pending | SYS1-013 | Expand `artefacts/architecture/architecture-harness.md` into a comprehensive full-harness architecture document covering all layers, adapters, telemetry, subrepo distribution, validators, and `Sys0`/`Sys1`/`Sys2` |
-| SYS1-017 | critical | pending | SYS1-009, SYS1-010, SYS1-014, SYS1-015, SYS1-016 | Run full adapter regeneration, validator suite, and `pytest` verification across all MVP modules |
+| SYS1-012 | critical | completed | SYS1-007 | Implement Phase 1 MVP 1:1 co-located gates and rubrics (`prune.py` + `prune-rubric.yaml`, `fitness.py` + `fitness-rubric.yaml`, `triage.py` + `triage-rubric.yaml`) |
+| SYS1-013 | high | completed | SYS1-011, SYS1-012 | Author `context/skills/system-one-decisions.md` and wire Phase 1 invocation, `HANDOFF.md` error/rationale logging, and repeated-failure escalation into `orchestrator.md` |
+| SYS1-014 | medium | completed | SYS1-003, SYS1-013 | Update operational repo documentation (`README.md`, `context/README.md`, `context/workflows/README.md`, `context/scripts/validators/README.md`) |
+| SYS1-015 | medium | completed | SYS1-013 | Update framework manuscript docs (`agentic-framework.md`, `agentic-framework-reference.md`, `rhythm-of-delivery.md`) with `Sys0`/`Sys1`/`Sys2` framing and SemVer `MINOR` bumps |
+| SYS1-016 | high | completed | SYS1-013 | Expand `artefacts/architecture/architecture-harness.md` into a comprehensive full-harness architecture document covering all layers, adapters, telemetry, subrepo distribution, validators, and `Sys0`/`Sys1`/`Sys2` |
+| SYS1-017 | critical | completed | SYS1-009, SYS1-010, SYS1-014, SYS1-015, SYS1-016 | Run full adapter regeneration, validator suite, and `pytest` verification across all MVP modules |
 
 ### Post-MVP Roadmap (Sprints 5 to 6: Deferred Pending Human Green-Light)
 
