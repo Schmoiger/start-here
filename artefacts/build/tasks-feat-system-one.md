@@ -54,15 +54,17 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 | ID | Priority | Status | Blocked By | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| SYS1-000 | critical | pending | PLAN-001 | Review and update Antigravity/Gemini projection (`.agents/skills/`, `GEMINI.md`, `adapters/gemini/`) and update Google/Gemini tier mapping in `context/models.yaml` (`small` -> Flash, `medium` -> Hydrogen, `large` -> Neon) |
+| SYS1-000 | critical | completed | PLAN-001 | Review and update Antigravity/Gemini projection (`.agents/skills/`, `GEMINI.md`, `adapters/gemini/`) and update Google/Gemini tier mapping in `context/models.yaml` (`small` -> Flash, `medium` -> Hydrogen, `large` -> Neon) |
 
 ### MVP Phase 1 Build (Sprints 1 to 4: Recommended for Immediate Approval)
 
 | ID | Priority | Status | Blocked By | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| SYS1-001 | critical | pending | SYS1-000 | Reconcile local `.env` policy in `context/rules/secrets.md` and `context/scripts/validators/secrets.py` |
-| SYS1-002 | critical | pending | SYS1-000 | Extend `.agent-targets` parser in `generate_adapters.py` and `adapter_drift.py` for `kebab-case` `key=value` and legacy formats |
-| SYS1-003 | high | pending | SYS1-001 | Update `.env.template` and harden `init.sh` with `--decision-engine`, `--decision-mode`, and pre-flight error surfacing + recovery |
+| SYS1-001 | critical | completed | SYS1-000 | Reconcile local `.env` policy in `context/rules/secrets.md` and `context/scripts/validators/secrets.py` |
+| SYS1-002 | critical | completed | SYS1-000 | Extend `.agent-targets` parser in `generate_adapters.py` and `adapter_drift.py` for `kebab-case` `key=value` and legacy formats |
+| SYS1-003 | high | completed | SYS1-001 | Update `.env.template` and harden `init.sh` with `--decision-engine`, `--decision-mode`, and pre-flight error surfacing + recovery |
+| SYS1-003b | high | completed | SYS1-000 | Migrate `/tmp/` scratch references across `context/` to workspace-local gitignored `.tmp/` and regenerate adapters |
+| SYS1-003c | medium | completed | SYS1-001, SYS1-003b | Sprint 1 Standards Sync: update `context/standards/security-standards.md` (gitignored `.env` + `OPENROUTER_API_KEY`) and `context/standards/agent-standards.md` (`.tmp/` scratch) |
 | SYS1-004 | critical | pending | SYS1-000 | Extend `context/models.yaml` with `kebab-case` `tiers.decision.providers`, `gates` thresholds, and `protected-paths` |
 | SYS1-005 | critical | pending | SYS1-004 | Implement `config.py`, `env_loader.py`, `mode.py`, and `rubric_loader.py` in `context/scripts/decisions/` |
 | SYS1-006 | critical | pending | SYS1-005 | Add official Python SDKs (`openai>=1.0.0` via `uv add`) to `pyproject.toml` and implement `base.py`, `openrouter.py`, `typesafe.py`, `local.py`, and `noop.py` adapters |
@@ -94,37 +96,41 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 ### Sprint 0: Pre-Task (AGY/Gemini Projection & Cost-Conscious Model Tiering)
 
-#### - [ ] S0-1. Antigravity/Gemini Projection Review & Model Tiering (`SYS1-000`)
+#### - [x] S0-1. Antigravity/Gemini Projection Review & Model Tiering (`SYS1-000`)
 
-- [ ] RED: `@functional-tester` writes failing assertions in `context/scripts/tests/test_gemini_adapter.py` verifying current Antigravity/Gemini projection output (`.agents/skills/`, `GEMINI.md`) and `context/models.yaml` Google/Gemini tier mapping (`small` -> Flash, `medium` -> Hydrogen, `large` -> Neon)
-- [ ] GREEN: `@harness-analyst` reviews and updates `context/scripts/generators/adapters/gemini/` and `context/models.yaml` Google/Gemini tier mappings, regenerates projections (`generate_adapters.py`), and validates `agent_definitions.py`, `adapter_drift.py`, and `test_gemini_adapter.py`
-- [ ] Confirmed cost-conscious model tier mapping active before Sprint 1 dispatches
+- [x] RED: `@functional-tester` writes failing assertions in `context/scripts/tests/test_gemini_adapter.py` verifying current Antigravity/Gemini projection output (`.agents/skills/`, `GEMINI.md`) and `context/models.yaml` Google/Gemini tier mapping (`small` -> Flash, `medium` -> Hydrogen, `large` -> Neon)
+- [x] GREEN: `@harness-analyst` reviews and updates `context/scripts/generators/adapters/gemini/` and `context/models.yaml` Google/Gemini tier mappings, regenerates projections (`generate_adapters.py`), and validates `agent_definitions.py`, `adapter_drift.py`, and `test_gemini_adapter.py`
+- [x] Confirmed cost-conscious model tier mapping active before Sprint 1 dispatches (`ae0c55b`)
 
 ---
 
 ### Sprint 1: Incidental Fixes & Config Foundation (MVP)
 
-#### - [ ] S1-1. Local `.env` & Secrets Validator Reconciliation (`SYS1-001`)
+#### - [x] S1-1. Local `.env` & Secrets Validator Reconciliation (`SYS1-001`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_validators.py` for gitignored `.env` pass, `git add -f .env` fail, `.env.template` pass, and hardcoded source secret fail
-- [ ] GREEN: `@harness-analyst` updates `context/rules/secrets.md` and `context/scripts/validators/secrets.py`
-- [ ] Coverage >= 95% on modified validator paths
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_validators.py` for gitignored `.env` pass, `git add -f .env` fail, `.env.template` pass, and hardcoded source secret fail
+- [x] GREEN: `@harness-analyst` updates `context/rules/secrets.md` and `context/scripts/validators/secrets.py`
+- [x] Coverage >= 95% on modified validator paths (`a2faa2b`)
 
-#### - [ ] S1-2. Backwards-Compatible `.agent-targets` Parser (`SYS1-002`)
+#### - [x] S1-2. Backwards-Compatible `.agent-targets` Parser (`SYS1-002`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_adapters_core.py` and `test_adapter_drift.py` for `runtimes=` + `decision-engine=` + `decision-mode=` and legacy bare lines
-- [ ] GREEN: `@harness-analyst` updates `context/scripts/generators/generate_adapters.py` and `context/scripts/validators/adapter_drift.py`
-- [ ] Coverage >= 95% on modified parser logic
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_adapters_core.py` and `test_adapter_drift.py` for `runtimes=` + `decision-engine=` + `decision-mode=` and legacy bare lines
+- [x] GREEN: `@harness-analyst` updates `context/scripts/generators/generate_adapters.py` and `context/scripts/validators/adapter_drift.py`
+- [x] Coverage >= 95% on modified parser logic (`a2faa2b`)
 
-#### - [ ] S1-3. `.env.template` & `init.sh` Pre-Flight Hardening (`SYS1-003`)
+#### - [x] S1-3. `.env.template` & `init.sh` Pre-Flight Hardening (`SYS1-003`)
 
-- [ ] RED: `@functional-tester` writes failing CLI tests in `context/scripts/tests/test_init_preflight.py` covering `--help`, `--decision-engine`, `--decision-mode`, `-y` fallback, missing key, and mock `HTTP 402` verbatim error surfacing + recovery
-- [ ] GREEN: `@devops` updates `.env.template` (`OPENROUTER_API_KEY=""`) and `init.sh` Step 2 + Step 4 pre-flight flow
-- [ ] All `init.sh` tests green
+- [x] RED: `@functional-tester` writes failing CLI tests in `context/scripts/tests/test_init_preflight.py` covering `--help`, `--decision-engine`, `--decision-mode`, `-y` fallback, missing key, and mock `HTTP 402` verbatim error surfacing + recovery
+- [x] GREEN: `@devops` updates `.env.template` (`OPENROUTER_API_KEY=""`) and `init.sh` Step 2 + Step 4 pre-flight flow
+- [x] All `init.sh` tests green (`a2faa2b`)
 
-#### - [ ] S1-4. Workspace Scratch Migration: `/tmp/` to `.tmp/` (`SYS1-003b`)
+#### - [x] S1-4. Workspace Scratch Migration: `/tmp/` to `.tmp/` (`SYS1-003b`)
 
-- [ ] Task note: Migrate `/tmp/{task-id}_commit_msg.txt` and `/tmp/` scratch references across `context/` (`rules/workspace-conventions.md`, `rules/bash-environment.md`, `skills/agent-sandbox.md`, `skills/agent-workflows.md`, `agents/*.md`, `templates/`) to gitignored workspace `.tmp/` so subagent `write_file` calls stay inside the workspace without triggering approval prompts; regenerate adapters and verify `adapter_drift.py`
+- [x] Migrated `/tmp/` scratch references across 21 canonical `context/` files to workspace-local gitignored `.tmp/`; regenerated all 31 adapter projections and verified `adapter_drift.py` (`a2faa2b`)
+
+#### - [x] S1-5. Sprint 1 Standards Sync (`SYS1-003c`)
+
+- [x] Updated `context/standards/security-standards.md` (gitignored `.env` + `OPENROUTER_API_KEY` policy) and `context/standards/agent-standards.md` (workspace `.tmp/` scratch convention)
 
 #### S1 Sprint Review
 
@@ -159,6 +165,10 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 - [ ] BLUE: `@python-coder` refactors shared redaction, backoff, and error-formatting helpers while keeping tests green
 - [ ] Coverage >= 95% on all `context/scripts/decisions/` files
 
+#### - [ ] S2-5. Sprint 2 Standards Sync
+
+- [ ] Update `context/standards/tech-standards.md` with official SDK dependencies (`openai>=1.0.0` / TypeSafe SDK) and `Sys1` decision engine adapter conventions upon Sprint 2 completion
+
 #### S2 Sprint Review
 
 - [ ] `@code-reviewer` approved
@@ -189,6 +199,10 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 - [ ] RED: `@functional-tester` writes failing test in `context/scripts/tests/test_e2e_compilation.py` confirming `AGENTS.md` includes `decision-mode` precedence and DoD governance instructions from `agents-md.yaml`
 - [ ] GREEN: `@harness-analyst` updates `context/workflows/agents-md.yaml` and `context/skills/tokenomics-audit.md`, then runs `generate_adapters.py` and `adapter_drift.py`
+
+#### - [ ] S3-5. Sprint 3 Standards Sync
+
+- [ ] Update `context/standards/workflow-standards.md` (`decision-mode` precedence, DoD governance, and `decisions=<calls>/$<usd>[/degraded]` commit trailer telemetry) upon Sprint 3 completion
 
 #### S3 Sprint Review
 
