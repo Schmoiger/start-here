@@ -237,12 +237,16 @@ The orchestrator consults this index when constructing a task prompt, references
 
 **Scripts** (`scripts/`):
 
-- `prepare-commit-msg.py` / `.sh`: Git hook — extracts and injects session token usage across Claude Code, Google Antigravity, GitHub Copilot, and Codex, plus `Sys1` decision rollups (`decisions=<calls>/$<usd>[/degraded]`) from `decision-log.jsonl`, into the `Agent-Session:` commit trailer
-- Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter`, `typesafe`, `local`, `noop`), and Phase 1 1:1 co-located gate-and-rubric pairs (`gates/`):
+- `prepare-commit-msg.py` / `.sh`: Git hook — extracts and injects session token usage across Claude Code, Google Antigravity, GitHub Copilot, and Codex, plus `Sys1` decision rollups (`decisions=<calls>/<in>/<out>/$<usd>[/degraded]`) from `decision-log.jsonl`, into the `Agent-Session:` commit trailer
+- Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter`, `typesafe`, `local`, `noop`), and 7 co-located 1:1 gate-and-rubric pairs (`gates/`):
   - `gates/prune.py` + `gates/prune-rubric.yaml` (JIT context pruning)
   - `gates/fitness.py` + `gates/fitness-rubric.yaml` (`small-task` pre-flight fitness screening)
   - `gates/triage.py` + `gates/triage-rubric.yaml` (subtask failure and loop triage)
-  - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), and `gates/__init__.py` caps `Sys1` payloads at `MAX_SYS1_INPUT_TOKENS = 1000` (`max-input-tokens: 700` in Phase 1 rubrics). See `skills/system-one-decisions.md` for invocation and fault-handling rules.
+  - `gates/review_gate.py` + `gates/review-gate-rubric.yaml` (`build.yaml` calibrated review pre-screening with `Sys0` `protected-paths`)
+  - `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` (`derive-spec.yaml` drift-first ranking and confidence bands)
+  - `gates/compliance.py` + `gates/compliance-rubric.yaml` (semantic workflow and pre-commit compliance screening)
+  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, PII/secret, and file-scope screening)
+  - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), and `gates/__init__.py` caps `Sys1` input payloads at `MAX_SYS1_INPUT_TOKENS = 1000` (`max-input-tokens: 700` in rubrics). See `skills/system-one-decisions.md` for usage and fault-handling rules.
 - Validators (`validators/`): Pre-commit hooks mapping to canonical rules in `context/rules/*.md` (workspace conventions, tech writing, UI development, Supabase, testing, TypeScript environment, UI testing, secrets) plus repository integrity utilities (adapter drift, Typst formatting, framework docs staleness)
 - Generators (`generators/`): Auto-generate CLAUDE.md/AGENTS.md from agent definitions and workflows
 - Tests (`tests/`): Test suite for validators, decision gates, runtime adapters, and telemetry extractors
@@ -479,7 +483,7 @@ System-One (`Sys1`) calls executed through `context/scripts/decisions/decide.py`
 
 - **Required fields (14)**: `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome` (`short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
 - **Optional fault fields**: `fault-code`, `error` (secrets redacted) on `degraded` records (`confidence` may be `null` only when `outcome` is `degraded`).
-- **Commit trailer rollup**: At commit time, `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` (`byte_offset`, `file_size`) and appends `decisions=<calls>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0` (omitting `decisions=` when `calls == 0`).
+- **Commit trailer rollup**: At commit time, `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` (`byte_offset`, `file_size`) and appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0` (omitting `decisions=` when `calls == 0`).
 
 ### Design Principles
 
@@ -562,7 +566,7 @@ git subrepo push context
 
 #### Runtime Telemetry & Session Token Tracking
 
-The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
+The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
 
 
 #### Further reading

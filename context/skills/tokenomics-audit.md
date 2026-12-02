@@ -60,13 +60,13 @@ Evaluate agent executions through six core lenses:
 
 ## Sys1 Decision Engine ROI
 
-Audit the cost-effectiveness and reliability of System-One (`Sys1`) decision calls against the `Sys2` subagent work they prevent (`REQ-TEL-004`, `ADR-006`).
+Audit the cost-effectiveness and reliability of System-One (`Sys1`) decision calls against the `Sys2` subagent work they prevent.
 
 ### 1. Data Sources & Trailer Reconciliation
 
 - **Decision log**: `artefacts/build/metrics/decision-log.jsonl` — append-only `kebab-case` JSONL written exclusively by `context/scripts/decisions/telemetry.py` (`context/templates/logging-template.md` §3). Captures `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, and `outcome` (`short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
 - **Commit trailers**: `Agent-Session:` `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` injected by `context/scripts/prepare-commit-msg.py` from `.git/.decisions-watermark.json` (`0` calls omits the field).
-- **Reconciliation**: Sum `calls`, USD spend, and `/degraded` flags across commit `decisions=` trailers over the target range and compare against `decision-log.jsonl` for the same `branch` / `task-id` window. Flag unwatermarked deltas (records in `decision-log.jsonl` absent from commit trailers) and any `degraded` calls missing a matching `Decision-Mode Status & Rationale` note in `artefacts/build/HANDOFF.md` (`ADR-003`, `ADR-004`).
+- **Reconciliation**: Sum `calls`, `in`/`out` tokens, USD spend, and `/degraded` flags across commit `decisions=` trailers over the target range and compare against `decision-log.jsonl` for the same `branch` / `task-id` window. Flag unwatermarked deltas (records in `decision-log.jsonl` absent from commit trailers) and any `degraded` calls missing a matching `Decision-Mode Status & Rationale` note in `artefacts/build/HANDOFF.md`.
 
 ### 2. ROI & Reliability Metrics
 

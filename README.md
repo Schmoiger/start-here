@@ -231,7 +231,7 @@ git subrepo push context
 
 #### Runtime Telemetry & Session Token Tracking
 
-The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
+The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
 
 
 #### Further reading

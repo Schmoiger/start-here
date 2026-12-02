@@ -83,7 +83,7 @@ Write the record when the interruption is resolved, so the ask and its outcome s
 
 **Path**: `artefacts/build/metrics/decision-log.jsonl`
 
-Append-only `kebab-case` JSONL telemetry for System-One (`Sys1`) decisions (`REQ-TEL-001`, `ADR-006`). Records are appended exclusively by `context/scripts/decisions/telemetry.py` (invoked by `context/scripts/decisions/decide.py`); agents and hooks read this log and must not hand-write records (`ADR-004`).
+Append-only `kebab-case` JSONL telemetry for System-One (`Sys1`) decisions. Records are appended exclusively by `context/scripts/decisions/telemetry.py` (invoked by `context/scripts/decisions/decide.py`); agents and hooks read this log and must not hand-write records.
 
 | Field | Required | Value |
 | :--- | :--- | :--- |

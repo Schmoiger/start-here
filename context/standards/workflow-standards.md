@@ -166,18 +166,18 @@ Use `context/templates/task-prompt-template.md` when spawning subagents. The tem
 
 ### System-One Decision Mode & DoD Governance
 
-When a workflow supports System-One (`Sys1`) pre-screening (`context/scripts/decisions/decide.py`), agents resolve `{decision-mode}` (`system-one` | `off`) deterministically via `context/scripts/decisions/mode.py` in four precedence levels (`ADR-002`):
+When a workflow supports System-One (`Sys1`) pre-screening (`context/scripts/decisions/decide.py`), agents resolve `{decision-mode}` (`system-one` | `off`) once at session intake in four precedence levels (`context/scripts/decisions/mode.py`):
 
 1. **CLI / environment**: `--decision-mode` / `--provider` flags or `DECISION_MODE` / `DECISION_ENGINE` environment variables
 2. **Branch override**: `Decision-Mode: <system-one|off>` in `artefacts/build/tasks-{branch}.md` or `**Decision-Mode**: <system-one|off>` in `artefacts/build/HANDOFF.md`
 3. **Repository default**: `decision-mode=` and `decision-engine=` entries in `.agent-targets`
 4. **Safe fallback**: `decision-mode=off` (`provider=noop`)
 
-Adherence to `decision-mode` is governed by each workflow phase's Definition of Done (`ADR-004`) rather than pre-commit diff blockers on `.agent-targets` or `tasks-{branch}.md`:
+Adherence to `decision-mode` is governed by each workflow phase's Definition of Done rather than pre-commit diff blockers on `.agent-targets` or `tasks-{branch}.md`:
 
 - **Fail-open to `Sys2`, fail-closed on quality**: `decision-mode=off` and any `Sys1` fault always route evaluation to `Sys2` and never return `APPROVED`, `short-circuit`, or a skipped quality gate.
 - **DoD rationale requirement**: Legitimately switching `decision-mode=off` requires recording the rationale in `artefacts/build/HANDOFF.md` (and `artefacts/build/tasks-{branch}.md` when branch-scoped) and completing the underlying review via `Sys2`.
-- **Degraded fault handling (`ADR-003`)**: On a degraded `Sys1` response, the orchestrator records the verbatim error and `Sys2` fallback in `artefacts/build/HANDOFF.md`, and escalates to the human operator if failures repeat across consecutive turns.
+- **Degraded fault handling**: On a degraded `Sys1` response, the orchestrator records the verbatim error and `Sys2` fallback in `artefacts/build/HANDOFF.md`, and escalates to the human operator if failures repeat across consecutive turns.
 
 ### Token Metrics
 
@@ -196,7 +196,7 @@ Token usage is captured automatically — agents do not self-report.
 
 ### Decision Telemetry (`Sys1`)
 
-System-One (`Sys1`) decision spend and reliability are recorded alongside `Sys2` session tokens (`ADR-006`):
+System-One (`Sys1`) decision tokens, spend, and reliability are recorded alongside `Sys2` session tokens:
 
 1. **Per-call log**: `context/scripts/decisions/telemetry.py` (invoked only by `decide.py`) appends one immutable `kebab-case` JSON record per `Sys1` call to `artefacts/build/metrics/decision-log.jsonl` (`context/templates/logging-template.md` §3).
 2. **Watermarked commit rollup**: At commit time, `context/scripts/prepare-commit-msg.py` reads `.git/.decisions-watermark.json` (`byte_offset`, `file_size`), scans new lines in `decision-log.jsonl`, sums `calls` and `spend-usd` (formatted to 3 decimal places, or 4 when `0 < spend < 0.001`), and flags `/degraded` if any record has `outcome="degraded"`.
