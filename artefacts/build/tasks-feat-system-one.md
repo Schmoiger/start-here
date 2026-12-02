@@ -88,8 +88,8 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 | SYS1-018 | medium | completed | SYS1-017 | Implement Phase 2 `gates/review_gate.py` + `gates/review-gate-rubric.yaml` for calibrated `build.yaml` gate pre-screening and `Sys0` protected-path escalation |
 | SYS1-019 | medium | completed | SYS1-017 | Implement Phase 2 `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` for `derive-spec.yaml` drift and confidence pre-classification |
 | SYS1-020 | medium | completed | SYS1-018, SYS1-019 | Wire Phase 2 gate pre-screening and `derive-spec` pre-classification into `system-one-decisions.md` and `orchestrator.md` |
-| SYS1-021 | low | pending | SYS1-020 | Implement Phase 3 `gates/compliance.py` + `gates/compliance-rubric.yaml` for `bugfix`, Detroit-school test, commit, and anti-slop checks |
-| SYS1-022 | low | pending | SYS1-021 | Implement Phase 3 `gates/safety.py` + `gates/safety-rubric.yaml` with offline `advisory-warn` fallback and pre-gate skill wiring |
+| SYS1-021 | low | completed | SYS1-020 | Implement Phase 3 `gates/compliance.py` + `gates/compliance-rubric.yaml` for `bugfix`, Detroit-school test, commit, and anti-slop checks |
+| SYS1-022 | low | completed | SYS1-021 | Implement Phase 3 `gates/safety.py` + `gates/safety-rubric.yaml` with offline `advisory-warn` fallback and pre-gate skill wiring |
 
 ---
 
@@ -271,17 +271,17 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 ---
 
-### Sprint 6: Future Phase 3 Semantic Compliance & Runtime Safety Guardrails (Deferred Pending Approval)
+### Sprint 6: Future Phase 3 Semantic Compliance & Runtime Safety Guardrails
 
-#### - [ ] S6-1. Semantic Workflow & Pre-Commit Compliance (`SYS1-021`)
+#### - [x] S6-1. Semantic Workflow & Pre-Commit Compliance (`SYS1-021`)
 
-- [ ] RED: `@functional-tester` writes failing adversarial fixture tests in `context/scripts/tests/test_decision_gates_p3.py` (`bugfix` causal chains, mock-tautology tests, `INSTEAD` formatting, AI-slop drafts)
-- [ ] GREEN: `@python-coder` implements `context/scripts/decisions/gates/compliance.py` and `context/scripts/decisions/gates/compliance-rubric.yaml`
+- [x] RED: `@functional-tester` writes failing adversarial fixture tests in `context/scripts/tests/test_decision_gates_p3.py` (`bugfix` causal chains, mock-tautology tests, `INSTEAD` formatting, AI-slop drafts)
+- [x] GREEN: `@python-coder` implements `context/scripts/decisions/gates/compliance.py` and `context/scripts/decisions/gates/compliance-rubric.yaml` (16 passed, 100% coverage)
 
-#### - [ ] S6-2. Runtime Safety Guardrails & Offline Advisory Fallback (`SYS1-022`)
+#### - [x] S6-2. Runtime Safety Guardrails & Offline Advisory Fallback (`SYS1-022`)
 
-- [ ] RED: `@functional-tester` writes failing adversarial tests in `context/scripts/tests/test_decision_safety.py` (obfuscated destructive shell commands, prose-embedded credentials, scope creep, offline `advisory-warn` fallback)
-- [ ] GREEN: `@python-coder` implements `context/scripts/decisions/gates/safety.py` and `context/scripts/decisions/gates/safety-rubric.yaml`; `@harness-analyst` wires Phase 3 pre-gate invocation in `context/skills/system-one-decisions.md`
+- [x] RED: `@functional-tester` writes failing adversarial tests in `context/scripts/tests/test_decision_safety.py` (obfuscated destructive shell commands, prose-embedded credentials, scope creep, offline `advisory-warn` fallback)
+- [x] GREEN: `@python-coder` implements `context/scripts/decisions/gates/safety.py` and `context/scripts/decisions/gates/safety-rubric.yaml` (11 passed, 98% coverage); `@harness-analyst` wires Phase 3 pre-gate invocation in `context/skills/system-one-decisions.md`
 
 ---
 

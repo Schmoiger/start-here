@@ -4,7 +4,7 @@
 **To**: @human-operator
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-5 (SYS1-018..SYS1-020 complete — ready for Sprint 6 or final review)
+**Phase**: sprint-6 (all Sprints 0–6 SYS1-000..SYS1-022 complete — ready for final review / PR)
 **Decision-Mode**: off
 **Status**: ready
 

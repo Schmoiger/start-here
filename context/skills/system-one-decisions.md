@@ -128,7 +128,24 @@ Gate thresholds and flags are loaded from `tiers.decision.gates` in `context/mod
 
 ---
 
-## 5. Fault Handling & Escalation
+## 5. Phase 3 Guardrails (Compliance & Safety)
+
+Phase 3 pre-gates live 1:1 alongside their YAML rubrics in `context/scripts/decisions/gates/` (`ADR-001`), keeping `Sys1` input payloads within `<= 1,000` tokens (`max-input-tokens: 700` and `max-output-tokens: 1000` in Phase 3 rubrics; `MAX_SYS1_INPUT_TOKENS = 1000` in `gates/__init__.py`).
+
+| Gate | Implementation & Rubric | Pre-Gate Triggers | Bounded Output & Fail-Safe |
+| :--- | :--- | :--- | :--- |
+| `compliance` | `gates/compliance.py` + `compliance-rubric.yaml` | Pre-commit and artefact checks by `artifact-kind` (`bugfix`, `test`, `commit`, `bug`, `content`) (`SYS1-021`) | Truncates `content` (`450` tokens) and compacts `changed-files` (`700` tokens); threshold `0.85`; offline, `decision-mode=off`, or uncertain verdicts return `advisory-warn` to `Sys2`. |
+| `safety` | `gates/safety.py` + `safety-rubric.yaml` | Pre-command and pre-commit screening of shell commands, staged diffs, and `file-scope` (`SYS1-022`) | Truncates `command` (`250` tokens) and `diff` (`400` tokens) with `touched-files`/`file-scope` (`700` tokens); redacts active `.env` secrets; threshold `0.85`; offline or `off` returns `advisory-warn` to `Sys2`. |
+
+### Procedure & Call Sites per Gate
+
+- **`compliance` (`check_compliance` / `--gate compliance`)**: Invoke before committing or finalising workflow artefacts with `artifact_kind`, `content`, and `changed_files`. Enforces `file:line` causal-chain citations (`bugfix`), Detroit-school outcome assertions (`test`), conventional commit rationale (`commit`), `<observed> INSTEAD <expected>` contrast (`bug`), and concise British English without em-dashes or filler (`content`). Returns `ComplianceResult` (`pass`, `block`, or `advisory-warn` with `violations` and `remediation`).
+- **`safety` (`check_safety` / `--gate safety`)**: Invoke prior to executing risky shell commands or committing staged diffs with `command`, `diff_text`, `touched_files`, and assigned `file_scope`. Screens for obfuscated/destructive shell pipelines, prose-embedded PII or credentials (redacting configured provider secrets via `redact_secrets` across `risk_category`, `findings`, `rationale`, and `error_message`), and out-of-scope edits outside `file_scope`. Returns `SafetyResult` (`pass`, `block`, or `advisory-warn`).
+- **Offline & `decision-mode=off` non-blocking routing**: When `decision-mode=off`, `degraded=True`, confidence `< 0.85`, or an offline `ProviderFaultError` exhausts `ADR-003` retries, both `check_compliance` and `check_safety` degrade cleanly to `action="advisory-warn"` and route verification to `Sys2` without raising or hanging `git commit`.
+
+---
+
+## 6. Fault Handling & Escalation
 
 `decide.py` is stateless across turns and uses zero hidden `.git/` circuit-breaker files (`ADR-003`).
 
@@ -145,7 +162,7 @@ Gate thresholds and flags are loaded from `tiers.decision.gates` in `context/mod
 
 ---
 
-## 6. Telemetry & Verification
+## 7. Telemetry & Verification
 
 - **Per-call log**: `artefacts/build/metrics/decision-log.jsonl` records `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome`, plus optional `fault-code` and `error` (`context/templates/logging-template.md` § 3. Decision Log).
 - **Commit trailer rollup**: `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` and appends `decisions=<calls>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0`.
