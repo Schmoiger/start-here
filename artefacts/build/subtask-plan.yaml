@@ -18,7 +18,7 @@ sprints:
           task_id: SYS1-000
           phase: tdd-red
           agent: functional-tester
-          status: pending
+          status: completed
           description: "Write failing assertions in test_gemini_adapter.py verifying Antigravity/Gemini projection output (.agents/skills/, GEMINI.md) and Google/Gemini tier mapping in context/models.yaml (small -> Flash, medium -> Hydrogen, large -> Neon)."
           acceptance_criteria: "uv run pytest context/scripts/tests/test_gemini_adapter.py -v -> fails on updated AGY projection and Flash/Hydrogen/Neon tier assertions (RED)"
           context_files:
@@ -34,7 +34,7 @@ sprints:
           task_id: SYS1-000
           phase: tdd-green
           agent: harness-analyst
-          status: pending
+          status: completed
           description: "Review and update Antigravity/Gemini projection under context/scripts/generators/adapters/gemini/ and update Google/Gemini tier mappings in context/models.yaml (small -> Flash, medium -> Hydrogen, large -> Neon), then regenerate projections."
           acceptance_criteria: "uv run python context/scripts/generators/generate_adapters.py && uv run python context/scripts/validators/agent_definitions.py && uv run python context/scripts/validators/adapter_drift.py && uv run pytest context/scripts/tests/test_gemini_adapter.py -v -> exit code 0"
           context_files:

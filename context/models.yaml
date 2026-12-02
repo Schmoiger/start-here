@@ -2,7 +2,7 @@
 # Canonical mapping of abstract intent tiers to provider model families and runtime telemetry sources.
 # Models are pinned to unversioned family classes; precise versions are resolved at runtime by platform adapters.
 
-last_updated: "2026-10-11"
+last_updated: "2026-12-02"
 
 # -----------------------------------------------------------------------------
 # Runtime Resolution Strategy
@@ -85,9 +85,9 @@ tiers:
         runtime_alias: "claude-sonnet"
         resolution: "Active production Sonnet class (e.g. Sonnet 3.7+)"
       google:
-        family: "pro"
-        runtime_alias: "gemini-pro"
-        resolution: "Active production Pro class (e.g. Gemini 4.0 Pro)"
+        family: "hydrogen"
+        runtime_alias: "gemini-hydrogen"
+        resolution: "Active production Hydrogen class — balanced workhorse reasoning for core engineering tasks (e.g. Gemini Hydrogen)"
       openai:
         family: "standard"
         runtime_alias: "gpt-standard"
@@ -115,9 +115,9 @@ tiers:
         runtime_alias: "claude-opus"
         resolution: "Active production Opus class (e.g. Opus 4.x)"
       google:
-        family: "pro"
-        runtime_alias: "gemini-pro"
-        resolution: "Active production Gemini pro class (e.g. Gemini Pro)"
+        family: "neon"
+        runtime_alias: "gemini-neon"
+        resolution: "Active production Neon class — high-capability engineering and orchestration tier without extended-thinking mode (e.g. Gemini Neon)"
       openai:
         family: "reasoning"
         runtime_alias: "o-series"

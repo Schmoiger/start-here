@@ -1,17 +1,17 @@
 # Handoff: System-One Decision Engine Integration (`feat/system-one`)
 
 **From**: @orchestrator
-**To**: @harness-analyst
+**To**: @functional-tester
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-0 (ready to begin SYS1-000 after human approval of revised PRD, architecture, and build plan)
+**Phase**: sprint-1 (Sprint 0 SYS1-000 complete; ready for Sprint 1)
 **Status**: ready
 
 ---
 
 ## Summary
 
-Human operator approved the revised System-One product (`*-harness.md`), architecture (`architecture-harness.md`, `architecture-decision-harness.md`), and build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) on `feat/system-one`. Ready to commit and begin Sprint 0 (`SYS1-000`: Antigravity/Gemini projection review and cost-conscious Flash/Hydrogen/Neon model tiering).
+Sprint 0 (`SYS1-000`) is complete on `feat/system-one`: `context/models.yaml` now maps Google/Gemini tiers to `flash` (`small`), `hydrogen` (`medium`), and `neon` (`large`); `context/scripts/generators/adapters/gemini/generator.py` was reviewed and updated for current AGY 2.0 tool mappings (`edit_file`, `write_file`, `read_file`, `invoke_subagent`, `send_message`); all 318 script tests, `agent_definitions.py`, and `adapter_drift.py` pass. Ready for Sprint 1 (`SYS1-001`–`SYS1-004`).
 
 ---
 
@@ -20,9 +20,10 @@ Human operator approved the revised System-One product (`*-harness.md`), archite
 | ID | Task | Status | Notes |
 |----|------|--------|-------|
 | DISC-001 | Brainstorm System-One architecture, mode precedence, telemetry, and unhappy paths | complete | Validated with human operator in session |
-| PRD-001 | Author & revise System-One PRD (`*-harness.md`) | complete | Renamed to `*-harness.md`, `Sys0`/`Sys1`/`Sys2`, `decision-mode`, backoff/escalation, DoD governance |
-| ARCH-001 | Author & revise System-One architecture (`architecture-harness.md`, `architecture-decision-harness.md`) | complete | Merged component design doc, top-down flow, official SDKs, 1:1 co-located gates, Troubleshooting |
-| PLAN-001 | Author & revise build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) | complete | Added Sprint 0 (`SYS1-000`), full-harness architecture expansion (`SYS1-016`), Flash/Hydrogen/Neon tiering |
+| PRD-001 | Author & revise System-One PRD (`*-harness.md`) | complete | Committed `0cf3448`, `6ae9d36` |
+| ARCH-001 | Author & revise System-One architecture (`architecture-harness.md`, `architecture-decision-harness.md`) | complete | Committed `6ae9d36` |
+| PLAN-001 | Author & revise build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) | complete | Committed `6ae9d36` |
+| SYS1-000 | Sprint 0: Review Antigravity/Gemini projection and update `context/models.yaml` (Flash / Hydrogen / Neon) | complete | 5/5 `test_gemini_adapter.py`, 318/318 full suite, `adapter_drift.py` & `agent_definitions.py` pass |
 
 ---
 
@@ -30,7 +31,10 @@ Human operator approved the revised System-One product (`*-harness.md`), archite
 
 | ID | Task | Priority | Depends On |
 |----|------|----------|------------|
-| SYS1-000 | Sprint 0: Review Antigravity/Gemini projection and update `context/models.yaml` (Flash / Hydrogen / Neon) | critical | PLAN-001 |
+| SYS1-001 | Sprint 1: Reconcile `secrets.md` / `secrets.py` with gitignored `.env` | critical | SYS1-000 |
+| SYS1-002 | Sprint 1: Extend `.agent-targets` parser for `runtimes=`, `decision-engine=`, `decision-mode=` | critical | SYS1-000 |
+| SYS1-003 | Sprint 1: Update `.env.template` with `OPENROUTER_API_KEY` | high | SYS1-000 |
+| SYS1-004 | Sprint 1: Harden `init.sh` with decision-engine prompt and live credential/credit pre-flight | critical | SYS1-001, SYS1-002, SYS1-003 |
 
 ---
 
