@@ -69,7 +69,7 @@ def test_config_should_define_default_decision_lut_matching_contract_when_import
     assert lut["max-total-tokens"] == 1000
     assert lut["retry-max-attempts"] == 3
     assert set(lut["providers"].keys()) == {"openrouter", "typesafe", "local", "noop"}
-    assert lut["providers"]["openrouter"]["model-slug"] == "typesafe/jev-latest"
+    assert lut["providers"]["openrouter"]["model-slug"] == "typesafe/jev-router"
     assert lut["providers"]["openrouter"]["base-url"] == "https://openrouter.ai/api/v1"
     assert lut["providers"]["openrouter"]["api-key-env"] == "OPENROUTER_API_KEY"
     assert lut["gates"]["tasks-review"]["threshold"] == 0.90
@@ -131,7 +131,7 @@ def test_config_should_fall_back_to_default_lut_when_models_yaml_is_missing(
     assert cfg["default-provider"] == "openrouter"
     assert cfg["max-total-tokens"] == 1000
     assert cfg["retry-max-attempts"] == 3
-    assert cfg["providers"]["openrouter"]["model-slug"] == "typesafe/jev-latest"
+    assert cfg["providers"]["openrouter"]["model-slug"] == "typesafe/jev-router"
     assert cfg["gates"]["final-holistic-review"]["narrow-only"] is True
     assert len(cfg["protected-paths"]) >= 7
 
@@ -172,7 +172,7 @@ def test_config_should_resolve_provider_and_gate_configs_when_canonical_models_l
     final_gate = get_gate_config("final-holistic-review", models_path=canonical_models)
 
     # Then resolved dictionaries reflect canonical LUT metadata
-    assert openrouter["model-slug"] == "typesafe/jev-latest"
+    assert openrouter["model-slug"] == "typesafe/jev-router"
     assert openrouter["preflight-endpoint"] == "https://openrouter.ai/api/v1/auth/key"
     assert local["base-url"] == "http://127.0.0.1:11434/v1"
     assert local["model-slug"] == "so1"

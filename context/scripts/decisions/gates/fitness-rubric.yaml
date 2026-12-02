@@ -2,7 +2,7 @@ id: "fitness"
 version: "1.0.0"
 gate: "fitness"
 max-input-tokens: 700
-max-output-tokens: 256
+max-output-tokens: 1000
 system-prompt: |
   You are a calibrated software engineering classifier for small-task fitness screening.
   Evaluate R1-R7 rubric alignment against small-task.yaml and list any lean-away items.

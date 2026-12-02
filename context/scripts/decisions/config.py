@@ -21,7 +21,7 @@ DEFAULT_DECISION_LUT: dict[str, Any] = {
         "openrouter": {
             "family": "jev",
             "runtime-alias": "~typesafe/jev-latest",
-            "model-slug": "typesafe/jev-latest",
+            "model-slug": "typesafe/jev-router",
             "base-url": "https://openrouter.ai/api/v1",
             "preflight-endpoint": "https://openrouter.ai/api/v1/auth/key",
             "api-key-env": "OPENROUTER_API_KEY",

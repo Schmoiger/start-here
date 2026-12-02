@@ -44,7 +44,7 @@ def test_decision_tier_should_declare_defaults_and_retry_budget_when_loaded() ->
             {
                 "family": "jev",
                 "runtime-alias": "~typesafe/jev-latest",
-                "model-slug": "typesafe/jev-latest",
+                "model-slug": "typesafe/jev-router",
                 "base-url": "https://openrouter.ai/api/v1",
                 "preflight-endpoint": "https://openrouter.ai/api/v1/auth/key",
                 "api-key-env": "OPENROUTER_API_KEY",

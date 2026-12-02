@@ -2,7 +2,7 @@ id: "triage"
 version: "1.0.0"
 gate: "triage"
 max-input-tokens: 700
-max-output-tokens: 256
+max-output-tokens: 1000
 system-prompt: |
   You are a calibrated software engineering classifier for subtask failure triage.
   Detect consecutive same-root failure loops and classify escalations per multi-agent-workflows.md

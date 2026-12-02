@@ -974,7 +974,7 @@ def test_status_should_print_resolved_mode_source_provider_and_model_json(
     assert out["decision-mode"] == "system-one"
     assert out["source"]
     assert out["decision-engine"] == "openrouter"
-    assert (out.get("model") or out.get("model-slug")) == "typesafe/jev-latest"
+    assert (out.get("model") or out.get("model-slug")) == "typesafe/jev-router"
 
 
 def test_cli_subprocess_should_emit_valid_json_for_status_and_off_evaluate(

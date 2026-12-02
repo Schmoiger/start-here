@@ -191,10 +191,15 @@ def invoke_openai_compatible(
     if default_headers:
         client_kwargs["default_headers"] = default_headers
 
+    system_content = request.system_prompt
+    if request.response_schema:
+        schema_str = json.dumps(request.response_schema, separators=(",", ":"))
+        system_content = f"{system_content}\nRequired JSON schema: {schema_str}"
+
     create_kwargs: dict[str, Any] = {
         "model": model_slug,
         "messages": [
-            {"role": "system", "content": request.system_prompt},
+            {"role": "system", "content": system_content},
             {"role": "user", "content": json.dumps(request.user_payload)},
         ],
         "max_tokens": request.max_tokens,
