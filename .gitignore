@@ -41,6 +41,9 @@ dist/
 # Logs
 *.log
 
+# Workspace-local agent scratch (replaces /tmp/ to avoid out-of-workspace prompts)
+.tmp/
+
 # Yarn Berry with node-modules linker
 node_modules/
 .yarn/

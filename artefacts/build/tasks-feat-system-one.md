@@ -122,6 +122,10 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 - [ ] GREEN: `@devops` updates `.env.template` (`OPENROUTER_API_KEY=""`) and `init.sh` Step 2 + Step 4 pre-flight flow
 - [ ] All `init.sh` tests green
 
+#### - [ ] S1-4. Workspace Scratch Migration: `/tmp/` to `.tmp/` (`SYS1-003b`)
+
+- [ ] Task note: Migrate `/tmp/{task-id}_commit_msg.txt` and `/tmp/` scratch references across `context/` (`rules/workspace-conventions.md`, `rules/bash-environment.md`, `skills/agent-sandbox.md`, `skills/agent-workflows.md`, `agents/*.md`, `templates/`) to gitignored workspace `.tmp/` so subagent `write_file` calls stay inside the workspace without triggering approval prompts; regenerate adapters and verify `adapter_drift.py`
+
 #### S1 Sprint Review
 
 - [ ] `@code-reviewer` approved
