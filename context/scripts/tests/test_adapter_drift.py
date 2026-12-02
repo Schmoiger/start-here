@@ -146,3 +146,62 @@ def test_adapter_drift_cline_managed_dirs(tmp_path: Path):
     )
     assert not is_synced
     assert any("MODIFIED" in issue and "00-core.md" in issue for issue in drift_issues)
+
+
+def test_adapter_drift_should_pass_when_agent_targets_uses_key_value_format(tmp_path: Path):
+    """Verify check_adapter_drift handles kebab-case key=value .agent-targets cleanly."""
+    # Given a shadow workspace with key=value .agent-targets and matching projections
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    context_dir = repo_root / "context"
+    shutil.copytree(context_dir, tmp_path / "context", symlinks=True, ignore_dangling_symlinks=True)
+
+    from context.scripts.generators.generate_adapters import run_generation
+
+    (tmp_path / ".agent-targets").write_text(
+        "# Target AI coding runtimes and decision engine configured by init.sh\n"
+        "runtimes=cline,claude\n"
+        "decision-engine=openrouter\n"
+        "decision-mode=system-one\n"
+    )
+    run_generation(repo_root=tmp_path, context_dir=tmp_path / "context", targets={"cline", "claude"})
+
+    # When checking drift without explicit targets
+    is_synced, drift_issues = check_adapter_drift(
+        repo_root=tmp_path,
+        context_dir=tmp_path / "context",
+    )
+
+    # Then drift check passes and ignores decision-engine / decision-mode lines
+    assert is_synced, f"Expected no drift with key=value .agent-targets, got: {drift_issues}"
+    assert drift_issues == []
+
+
+def test_adapter_drift_should_scope_drift_to_runtimes_when_agent_targets_uses_key_value_format(
+    tmp_path: Path,
+):
+    """Verify key=value runtimes= scopes drift checks to configured runtimes only."""
+    # Given a shadow workspace with runtimes=cline and a mutated CLINE.md
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    context_dir = repo_root / "context"
+    shutil.copytree(context_dir, tmp_path / "context", symlinks=True, ignore_dangling_symlinks=True)
+
+    from context.scripts.generators.generate_adapters import run_generation
+
+    (tmp_path / ".agent-targets").write_text(
+        "runtimes=cline\n"
+        "decision-engine=openrouter\n"
+        "decision-mode=system-one\n"
+    )
+    run_generation(repo_root=tmp_path, context_dir=tmp_path / "context", targets={"cline"})
+    (tmp_path / "CLINE.md").write_text("Corrupted CLINE.md content")
+
+    # When checking drift without explicit targets
+    is_synced, drift_issues = check_adapter_drift(
+        repo_root=tmp_path,
+        context_dir=tmp_path / "context",
+    )
+
+    # Then drift is reported for CLINE.md and not for unconfigured targets like GEMINI.md
+    assert not is_synced
+    assert any("MODIFIED" in issue and "CLINE.md" in issue for issue in drift_issues)
+    assert not any("GEMINI.md" in issue for issue in drift_issues)

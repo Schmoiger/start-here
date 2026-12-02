@@ -137,20 +137,32 @@ def normalize_target(target: str) -> str:
 def load_configured_targets(repo_root: Path) -> set[str] | None:
     """Load active targets from .agent-targets file if present.
 
-    Returns a set of normalized target names, or None if file does not exist
-    or specifies 'all'.
+    Supports both legacy bare comma-separated runtime lines (e.g. ``cline``)
+    and ``kebab-case`` ``key=value`` entries (``runtimes=cline,gemini``),
+    ignoring unrelated keys such as ``decision-engine=`` and ``decision-mode=``.
+
+    Returns a set of normalized target names, or None if file does not exist,
+    specifies 'all', or defines no runtimes.
     """
     targets_file = repo_root / ".agent-targets"
     if not targets_file.is_file():
         return None
 
     raw = targets_file.read_text()
-    targets = set()
+    targets: set[str] = set()
     for line in raw.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        for item in line.split(","):
+        if "=" in line:
+            key, value = line.split("=", 1)
+            if key.strip().lower() != "runtimes":
+                continue
+            target_spec = value
+        else:
+            target_spec = line
+
+        for item in target_spec.split(","):
             cleaned = item.strip().lower()
             if cleaned:
                 targets.add(normalize_target(cleaned))

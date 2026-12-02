@@ -130,7 +130,7 @@ Deliverables:
  - Python: `uv run --project /abs/path/to/service ruff check {files}`
  - TypeScript: `yarn --cwd /abs/path/to/project-root biome check {files}`
 
-- Write your commit message to `/tmp/{task-id}_commit_msg.txt` following `context/templates/commit-message-template.md`.
+- Write your commit message to `.tmp/{task-id}_commit_msg.txt` following `context/templates/commit-message-template.md`.
 
 ### 3. Output Generation
 - Output formats and templates are defined per-mode in the §2 Execution Deliverables subsections.
@@ -162,7 +162,7 @@ The record schema — base fields, the fields required per `type`, the append di
 
 Include in your report:
 - **Files changed**: exact paths you wrote or edited (these become the `git add` list)
-- **Commit message**: path to your `/tmp/{task-id}_commit_msg.txt`
+- **Commit message**: path to your `.tmp/{task-id}_commit_msg.txt`
 - **Status**: Summary of outcomes and validation evidence.
 
 ---

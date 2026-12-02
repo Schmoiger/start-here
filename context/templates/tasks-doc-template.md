@@ -140,7 +140,7 @@ After T-1 RED, dispatch 2:
 ### Commit Strategy
 
 Define commit granularity and message format upfront. One commit per task is the default.
-Agents do not commit — they write a commit message to `/tmp/{task-id}_commit_msg.txt` and
+Agents do not commit — they write a commit message to `.tmp/{task-id}_commit_msg.txt` and
 report the file list. The orchestrator commits and pushes on their behalf (see `agent-standards.md` §4.4).
 
 Push cadence: the orchestrator pushes immediately after each commit (commit & push per task) to protect from accidental deletion.

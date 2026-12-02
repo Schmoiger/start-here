@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+from context.scripts.validators import secrets as secrets_validator
+from context.scripts.validators.secrets import (
+    main as secrets_main,
+)
 from context.scripts.validators.secrets import (
     scan_file_for_secrets,
 )
@@ -1063,6 +1067,161 @@ class TestSecrets:
         violations = scan_file_for_secrets(env_file)
         assert len(violations) == 1
         assert ".env files with credentials are strictly forbidden" in violations[0]
+
+    @staticmethod
+    def _init_git_repo(repo_dir: Path) -> None:
+        subprocess.run(["git", "init"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "tester@example.com"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Tester"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        (repo_dir / ".gitignore").write_text(".env\n.env.*\n!.env.template\n")
+        subprocess.run(["git", "add", ".gitignore"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: initial commit"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_secrets_env_should_accept_gitignored_local_env_when_scanning_repo(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that a local gitignored .env with credentials is accepted."""
+        # Given a git repository ignoring .env and a local .env with an API key
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the .env file directly and scanning the full repository
+        file_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then zero violations are reported and the validator exits 0
+        assert file_violations == []
+        assert exit_code == 0
+
+    def test_secrets_env_should_reject_env_when_staged_with_git_add_force(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that staging a gitignored .env via git add -f is rejected."""
+        # Given a git repository with a gitignored .env containing credentials
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+
+        # When untracked it is accepted, then when force-staged via git add -f
+        assert scan_file_for_secrets(env_file) == []
+        subprocess.run(["git", "add", "-f", ".env"], cwd=tmp_path, check=True, capture_output=True)
+        monkeypatch.setattr(sys, "argv", ["secrets.py", str(env_file)])
+        staged_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then the staged .env is rejected with non-zero violations and exit code 1
+        assert len(staged_violations) > 0
+        assert exit_code == 1
+
+    def test_secrets_env_should_reject_env_when_tracked_in_git(self, tmp_path, monkeypatch):
+        """Test that a git-tracked .env file containing credentials is rejected."""
+        # Given a git repository with a tracked .env committed to history
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        subprocess.run(["git", "add", "-f", ".env"], cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: track env"],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the tracked .env file and repository
+        tracked_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then the tracked .env is rejected with non-zero violations and exit code 1
+        assert len(tracked_violations) > 0
+        assert exit_code == 1
+
+    def test_secrets_env_should_accept_empty_template_and_reject_populated_template(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that .env.template allows empty placeholders but rejects real keys."""
+        # Given a committed .env.template with empty placeholder values
+        self._init_git_repo(tmp_path)
+        template_file = tmp_path / ".env.template"
+        template_file.write_text('OPENROUTER_API_KEY=""\nOPENAI_API_KEY=""\n')
+        subprocess.run(
+            ["git", "add", ".env.template"], cwd=tmp_path, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: add env template"],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the empty template, then after writing a real API key
+        empty_violations = scan_file_for_secrets(template_file)
+        empty_exit_code = secrets_main()
+        template_file.write_text(
+            'OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n'
+        )
+        populated_violations = scan_file_for_secrets(template_file)
+        populated_exit_code = secrets_main()
+
+        # Then empty placeholders pass and a real key in .env.template is rejected
+        assert empty_violations == []
+        assert empty_exit_code == 0
+        assert len(populated_violations) > 0
+        assert populated_exit_code == 1
+
+    def test_secrets_env_should_reject_hardcoded_secrets_when_in_py_or_ts_sources(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that hardcoded secrets in .py and .ts source files remain rejected."""
+        # Given a repository with hardcoded API keys in Python and TypeScript files
+        self._init_git_repo(tmp_path)
+        src_dir = tmp_path / "src"
+        src_dir.mkdir(parents=True)
+        py_file = src_dir / "app.py"
+        py_file.write_text('OPENROUTER_API_KEY = "sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        ts_file = src_dir / "client.ts"
+        ts_file.write_text(
+            'export const api_key = "sk-or-v1-1234567890abcdef1234567890abcdef";\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning both source files and the repository
+        py_violations = scan_file_for_secrets(py_file)
+        ts_violations = scan_file_for_secrets(ts_file)
+        exit_code = secrets_main()
+
+        # Then both source files produce violations and the validator exits 1
+        assert len(py_violations) > 0
+        assert len(ts_violations) > 0
+        assert exit_code == 1
 
 
 class TestSubrepoFreshness:

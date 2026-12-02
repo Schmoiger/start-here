@@ -15,6 +15,7 @@ from context.scripts.generators.adapters.core.models import (
     WorkflowDAG,
 )
 from context.scripts.generators.adapters.core.tools import CapabilityRegistry
+from context.scripts.generators.generate_adapters import load_configured_targets
 
 
 class TestAdaptersCoreModels(unittest.TestCase):
@@ -208,6 +209,104 @@ class TestAdaptersCoreBudget(unittest.TestCase):
 
         strategy2 = estimator.recommend_strategy(tokens, budget=200)
         self.assertEqual(strategy2, DeliveryStrategy.INLINE_COMPREHENSIVE)
+
+
+class TestAgentTargetsParsing(unittest.TestCase):
+    """Verify .agent-targets parsing for kebab-case key=value and legacy bare formats."""
+
+    def test_agent_targets_should_parse_kebab_case_runtimes_when_decision_keys_present(self):
+        # Given a .agent-targets file using kebab-case key=value entries
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            (repo_root / ".agent-targets").write_text(
+                "# Target AI coding runtimes and decision engine configured by init.sh\n"
+                "runtimes=cline,gemini\n"
+                "decision-engine=openrouter\n"
+                "decision-mode=system-one\n"
+            )
+
+            # When loading configured runtime targets
+            targets = load_configured_targets(repo_root)
+
+            # Then only normalized runtime targets are returned and decision keys are ignored
+            self.assertEqual(targets, {"cline", "gemini"})
+
+    def test_agent_targets_should_match_legacy_bare_targets_when_using_runtimes_key(self):
+        # Given legacy bare .agent-targets files and equivalent key=value .agent-targets files
+        cases = [
+            ("cline\n", "runtimes=cline\ndecision-engine=off\ndecision-mode=off\n", {"cline"}),
+            (
+                "claude, gemini\n",
+                "runtimes=claude, gemini\ndecision-engine=openrouter\ndecision-mode=system-one\n",
+                {"claude", "gemini"},
+            ),
+        ]
+        for legacy_content, kv_content, expected in cases:
+            with tempfile.TemporaryDirectory() as legacy_tmp, tempfile.TemporaryDirectory() as kv_tmp:
+                (Path(legacy_tmp) / ".agent-targets").write_text(legacy_content)
+                (Path(kv_tmp) / ".agent-targets").write_text(kv_content)
+
+                # When loading configured targets from both formats
+                legacy_targets = load_configured_targets(Path(legacy_tmp))
+                kv_targets = load_configured_targets(Path(kv_tmp))
+
+                # Then both formats produce identical normalized target sets
+                self.assertEqual(legacy_targets, expected)
+                self.assertEqual(kv_targets, legacy_targets)
+
+    def test_agent_targets_should_normalize_aliases_when_runtimes_key_uses_shorthand(self):
+        # Given a key=value .agent-targets file with runtime aliases
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            (repo_root / ".agent-targets").write_text(
+                "runtimes=copilot,codex\n"
+                "decision-engine=local\n"
+                "decision-mode=system-one\n"
+            )
+
+            # When loading configured targets
+            targets = load_configured_targets(repo_root)
+
+            # Then aliases resolve to canonical target names
+            self.assertEqual(targets, {"github", "openai"})
+
+    def test_agent_targets_should_return_none_when_runtimes_is_all_or_omitted_with_decision_keys(
+        self,
+    ):
+        # Given .agent-targets files specifying runtimes=all or omitting runtimes=
+        with tempfile.TemporaryDirectory() as all_tmp, tempfile.TemporaryDirectory() as omitted_tmp:
+            (Path(all_tmp) / ".agent-targets").write_text(
+                "runtimes=all\ndecision-engine=openrouter\ndecision-mode=system-one\n"
+            )
+            (Path(omitted_tmp) / ".agent-targets").write_text(
+                "decision-engine=openrouter\ndecision-mode=system-one\n"
+            )
+
+            # When loading configured targets
+            all_targets = load_configured_targets(Path(all_tmp))
+            omitted_targets = load_configured_targets(Path(omitted_tmp))
+
+            # Then both default to None (all targets) without error
+            self.assertIsNone(all_targets)
+            self.assertIsNone(omitted_targets)
+
+    def test_agent_targets_should_raise_value_error_for_unknown_runtime_when_using_runtimes_key(
+        self,
+    ):
+        # Given a key=value .agent-targets file with an invalid runtime name
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            (repo_root / ".agent-targets").write_text(
+                "runtimes=cline,bogus_runtime\n"
+                "decision-engine=openrouter\n"
+                "decision-mode=system-one\n"
+            )
+
+            # When loading configured targets
+            # Then ValueError is raised naming the unknown runtime (not 'runtimes=cline')
+            with self.assertRaises(ValueError) as ctx:
+                load_configured_targets(repo_root)
+            self.assertIn("bogus_runtime", str(ctx.exception))
 
 
 if __name__ == "__main__":

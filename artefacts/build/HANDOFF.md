@@ -4,14 +4,18 @@
 **To**: @functional-tester
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-1 (Sprint 0 SYS1-000 complete; ready for Sprint 1)
+**Phase**: sprint-2 (Sprint 1 SYS1-001..SYS1-003b complete; ready for Sprint 2)
 **Status**: ready
 
 ---
 
 ## Summary
 
-Sprint 0 (`SYS1-000`) is complete on `feat/system-one`: `context/models.yaml` now maps Google/Gemini tiers to `flash` (`small`), `hydrogen` (`medium`), and `neon` (`large`); `context/scripts/generators/adapters/gemini/generator.py` was reviewed and updated for current AGY 2.0 tool mappings (`edit_file`, `write_file`, `read_file`, `invoke_subagent`, `send_message`); all 318 script tests, `agent_definitions.py`, and `adapter_drift.py` pass. Ready for Sprint 1 (`SYS1-001`–`SYS1-004`).
+Sprint 1 (`SYS1-001`, `SYS1-002`, `SYS1-003`, `SYS1-003b`) is complete on `feat/system-one`:
+- `SYS1-001`: Reconciled `context/rules/secrets.md` and `context/scripts/validators/secrets.py` so gitignored local `.env` passes while tracked/staged `.env` and hardcoded source secrets are blocked.
+- `SYS1-002`: Updated `load_configured_targets()` in `generate_adapters.py` to parse `kebab-case` `runtimes=...`, `decision-engine=...`, `decision-mode=...` alongside legacy bare `.agent-targets` lines.
+- `SYS1-003`: Added `OPENROUTER_API_KEY=""` to `.env.template` and hardened `init.sh` with `--decision-engine`, `--decision-mode`, `--offline-ok`, `kebab-case` `.agent-targets` persistence, and pre-flight recovery.
+- `SYS1-003b`: Migrated `/tmp/` scratch references across 21 canonical `context/` files to workspace-local gitignored `.tmp/` and regenerated all 31 adapter projections.
 
 ---
 
@@ -19,11 +23,11 @@ Sprint 0 (`SYS1-000`) is complete on `feat/system-one`: `context/models.yaml` no
 
 | ID | Task | Status | Notes |
 |----|------|--------|-------|
-| DISC-001 | Brainstorm System-One architecture, mode precedence, telemetry, and unhappy paths | complete | Validated with human operator in session |
-| PRD-001 | Author & revise System-One PRD (`*-harness.md`) | complete | Committed `0cf3448`, `6ae9d36` |
-| ARCH-001 | Author & revise System-One architecture (`architecture-harness.md`, `architecture-decision-harness.md`) | complete | Committed `6ae9d36` |
-| PLAN-001 | Author & revise build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) | complete | Committed `6ae9d36` |
-| SYS1-000 | Sprint 0: Review Antigravity/Gemini projection and update `context/models.yaml` (Flash / Hydrogen / Neon) | complete | 5/5 `test_gemini_adapter.py`, 318/318 full suite, `adapter_drift.py` & `agent_definitions.py` pass |
+| SYS1-000 | Sprint 0: AGY projection review & Flash/Hydrogen/Neon `models.yaml` | complete | Committed `ae0c55b` |
+| SYS1-001 | Sprint 1: Reconcile `secrets.md` / `secrets.py` with gitignored `.env` | complete | 7/7 secrets tests + `secrets.py` clean on repo |
+| SYS1-002 | Sprint 1: Backwards-compatible `.agent-targets` parser | complete | 25/25 adapter tests + `adapter_drift.py` clean |
+| SYS1-003 | Sprint 1: `.env.template` + `init.sh` pre-flight hardening | complete | 9/9 `test_init_preflight.py` + `bash -n init.sh` clean |
+| SYS1-003b | Sprint 1: Migrate `/tmp/` scratch references in `context/` to `.tmp/` | complete | 21 files updated, 31 projections regenerated |
 
 ---
 
@@ -31,10 +35,10 @@ Sprint 0 (`SYS1-000`) is complete on `feat/system-one`: `context/models.yaml` no
 
 | ID | Task | Priority | Depends On |
 |----|------|----------|------------|
-| SYS1-001 | Sprint 1: Reconcile `secrets.md` / `secrets.py` with gitignored `.env` | critical | SYS1-000 |
-| SYS1-002 | Sprint 1: Extend `.agent-targets` parser for `runtimes=`, `decision-engine=`, `decision-mode=` | critical | SYS1-000 |
-| SYS1-003 | Sprint 1: Update `.env.template` with `OPENROUTER_API_KEY` | high | SYS1-000 |
-| SYS1-004 | Sprint 1: Harden `init.sh` with decision-engine prompt and live credential/credit pre-flight | critical | SYS1-001, SYS1-002, SYS1-003 |
+| SYS1-004 | Sprint 2: Canonical `context/models.yaml` Decision LUT (`openrouter`, `typesafe`, `local`, `noop`, thresholds) | critical | SYS1-001..SYS1-003 |
+| SYS1-005 | Sprint 2: Config, `.env` loader, `decision-mode` precedence, and rubric loader | critical | SYS1-004 |
+| SYS1-006 | Sprint 2: Official SDK dependencies (`openai>=1.0.0`) & provider adapters | critical | SYS1-005 |
+| SYS1-007 | Sprint 2: Exponential backoff, verbatim error surfacing, telemetry, and `decide.py` CLI | critical | SYS1-006 |
 
 ---
 
