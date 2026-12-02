@@ -4,18 +4,19 @@
 **To**: @functional-tester
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-2 (Sprint 1 SYS1-001..SYS1-003b complete; ready for Sprint 2)
+**Phase**: sprint-3 (Sprint 2 SYS1-004..SYS1-007 + S2-5 complete; ready for Sprint 3)
 **Status**: ready
 
 ---
 
 ## Summary
 
-Sprint 1 (`SYS1-001`, `SYS1-002`, `SYS1-003`, `SYS1-003b`) is complete on `feat/system-one`:
-- `SYS1-001`: Reconciled `context/rules/secrets.md` and `context/scripts/validators/secrets.py` so gitignored local `.env` passes while tracked/staged `.env` and hardcoded source secrets are blocked.
-- `SYS1-002`: Updated `load_configured_targets()` in `generate_adapters.py` to parse `kebab-case` `runtimes=...`, `decision-engine=...`, `decision-mode=...` alongside legacy bare `.agent-targets` lines.
-- `SYS1-003`: Added `OPENROUTER_API_KEY=""` to `.env.template` and hardened `init.sh` with `--decision-engine`, `--decision-mode`, `--offline-ok`, `kebab-case` `.agent-targets` persistence, and pre-flight recovery.
-- `SYS1-003b`: Migrated `/tmp/` scratch references across 21 canonical `context/` files to workspace-local gitignored `.tmp/` and regenerated all 31 adapter projections.
+Sprint 2 (`SYS1-004`, `SYS1-005`, `SYS1-006`, `SYS1-007`, `S2-5`) is complete on `feat/system-one`:
+- `SYS1-004`: Extended `context/models.yaml` `tiers.decision` with `kebab-case` `providers` (`openrouter`, `typesafe`, `local`, `noop`), `retry-max-attempts`, `gates` thresholds (`0.90`/`0.85`/`narrow-only`), and `protected-paths`.
+- `SYS1-005`: Implemented `context/scripts/decisions/{__init__.py,config.py,env_loader.py,mode.py,rubric_loader.py}` (49 passed, 96.6% coverage).
+- `SYS1-006`: Added `openai>=1.0.0` to `pyproject.toml` and implemented `context/scripts/decisions/providers/{base.py,openrouter.py,typesafe.py,local.py,noop.py}` (37 passed).
+- `SYS1-007`: Implemented `telemetry.py` and `decide.py` CLI (`evaluate`, `preflight`, `status`) with bounded exponential backoff on transient faults and immediate verbatim error surfacing on hard faults (19 passed).
+- `S2-5`: Synced `context/standards/tech-standards.md`. Logged `BUG-001` (`cline/generator.py` `runtime-alias` fallback) in `artefacts/build/bugs.md`.
 
 ---
 
@@ -24,10 +25,12 @@ Sprint 1 (`SYS1-001`, `SYS1-002`, `SYS1-003`, `SYS1-003b`) is complete on `feat/
 | ID | Task | Status | Notes |
 |----|------|--------|-------|
 | SYS1-000 | Sprint 0: AGY projection review & Flash/Hydrogen/Neon `models.yaml` | complete | Committed `ae0c55b` |
-| SYS1-001 | Sprint 1: Reconcile `secrets.md` / `secrets.py` with gitignored `.env` | complete | 7/7 secrets tests + `secrets.py` clean on repo |
-| SYS1-002 | Sprint 1: Backwards-compatible `.agent-targets` parser | complete | 25/25 adapter tests + `adapter_drift.py` clean |
-| SYS1-003 | Sprint 1: `.env.template` + `init.sh` pre-flight hardening | complete | 9/9 `test_init_preflight.py` + `bash -n init.sh` clean |
-| SYS1-003b | Sprint 1: Migrate `/tmp/` scratch references in `context/` to `.tmp/` | complete | 21 files updated, 31 projections regenerated |
+| SYS1-001..003c | Sprint 1: Secrets, `.agent-targets`, `init.sh`, `.tmp/` migration, Standards Sync | complete | Committed `a2faa2b`, `35e49e8` |
+| SYS1-004 | Sprint 2: Canonical `context/models.yaml` Decision LUT | complete | 10/10 `test_decision_config.py` |
+| SYS1-005 | Sprint 2: `config.py`, `env_loader.py`, `mode.py`, `rubric_loader.py` | complete | 49/49 `test_decision_core.py` (96.6% cov) |
+| SYS1-006 | Sprint 2: Official SDK (`openai>=1.0.0`) & provider adapters | complete | 37/37 `test_decision_providers.py` |
+| SYS1-007 | Sprint 2: `telemetry.py` & `decide.py` CLI + backoff/error surfacing | complete | 19/19 `test_decision_cli.py` |
+| S2-5 | Sprint 2 Standards Sync (`tech-standards.md`) | complete | All validators pass |
 
 ---
 
@@ -35,10 +38,10 @@ Sprint 1 (`SYS1-001`, `SYS1-002`, `SYS1-003`, `SYS1-003b`) is complete on `feat/
 
 | ID | Task | Priority | Depends On |
 |----|------|----------|------------|
-| SYS1-004 | Sprint 2: Canonical `context/models.yaml` Decision LUT (`openrouter`, `typesafe`, `local`, `noop`, thresholds) | critical | SYS1-001..SYS1-003 |
-| SYS1-005 | Sprint 2: Config, `.env` loader, `decision-mode` precedence, and rubric loader | critical | SYS1-004 |
-| SYS1-006 | Sprint 2: Official SDK dependencies (`openai>=1.0.0`) & provider adapters | critical | SYS1-005 |
-| SYS1-007 | Sprint 2: Exponential backoff, verbatim error surfacing, telemetry, and `decide.py` CLI | critical | SYS1-006 |
+| SYS1-008 | Sprint 3: Update logging, tasks, handoff, and commit-message templates | high | SYS1-007 |
+| SYS1-009 | Sprint 3: Extend `prepare-commit-msg.py` with `.git/.decisions-watermark.json` & `decisions=` rollup | critical | SYS1-007 |
+| SYS1-010 | Sprint 3: Extend `workspace_conventions.py` with `decisions=` regex & `decision-log.jsonl` validation | critical | SYS1-007 |
+| SYS1-011 | Sprint 3: Wire `decision-mode` precedence & DoD into `agents-md.yaml` + `Sys1` ROI in `tokenomics-audit.md` | high | SYS1-002, SYS1-008 |
 
 ---
 

@@ -28,11 +28,63 @@ tiers:
       - Request/model routing and agent tool-call gating
       - Classification and tagging at scale
       - Structured yes/no and precedence decisions before dispatching heavier tiers
+    default-provider: "openrouter"
+    max-total-tokens: 1000
+    retry-max-attempts: 3
     providers:
+      openrouter:
+        family: "jev"
+        runtime-alias: "~typesafe/jev-latest"
+        model-slug: "typesafe/jev-latest"
+        base-url: "https://openrouter.ai/api/v1"
+        preflight-endpoint: "https://openrouter.ai/api/v1/auth/key"
+        api-key-env: "OPENROUTER_API_KEY"
+        resolution: "OpenRouter-hosted TypeSafe Jev structured decision model"
       typesafe:
         family: "jev"
-        runtime_alias: "~typesafe/jev-latest"
-        resolution: "Active production Jev structured-decision class — unversioned alias that always redirects to the latest model in the Jev family (e.g. Jev 1.14, TypeSafe System One)"
+        runtime-alias: "~typesafe/jev-latest"
+        model-slug: "jev-latest"
+        base-url: "https://api.typesafe.ai/v1"
+        api-key-env: "TYPESAFE_API_KEY"
+        resolution: "Direct TypeSafe System-One API"
+      local:
+        family: "open-weights"
+        runtime-alias: "local/so1"
+        model-slug: "so1"
+        base-url: "http://127.0.0.1:11434/v1"
+        api-key-env: ""
+        resolution: "Local OpenAI-compatible decision endpoint (e.g. Laya / so1)"
+      noop:
+        family: "none"
+        runtime-alias: "noop"
+        model-slug: "noop"
+        base-url: ""
+        api-key-env: ""
+        resolution: "Zero-cost passthrough to Sys2 IDE agent"
+    gates:
+      tasks-review:
+        threshold: 0.90
+        allow-zero-reviewer: true
+      test-plan-review:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        narrow-only: true
+      sprint-review:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        narrow-only: true
+      final-holistic-review:
+        threshold: 0.90
+        allow-zero-reviewer: false
+        narrow-only: true
+    protected-paths:
+      - "**/migrations/**"
+      - "**/*schema*.sql"
+      - "**/auth/**"
+      - "**/security/**"
+      - "**/openapi.yaml"
+      - "context/rules/secrets.md"
+      - "context/scripts/validators/**"
 
   small:
     name: "Small (Lightweight / Fast / High-Throughput)"
