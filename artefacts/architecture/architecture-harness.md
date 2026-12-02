@@ -20,7 +20,7 @@ The harness separates responsibilities across three complementary execution syst
 | System | Mechanism | Architectural Role | Token Budget |
 | :--- | :--- | :--- | :--- |
 | **System-Zero (`Sys0`) Deterministic Scripts** | Python AST, regex, schema, secret, path, formatting, and drift validators (`context/scripts/validators/`) | **Asserting invariants and testing those assertions.** Where a rule is binary and structural, deterministic code provides exact, repeatable, zero-ambiguity verification. | `0` tokens |
-| **System-One (`Sys1`) Decision Engine** | Calibrated structured decision adapter (`context/scripts/decisions/decide.py`) via OpenRouter (TypeSafe Jev), direct TypeSafe API, local open-weights, or `noop` | **Pruning the context space.** Bounded, calibrated semantic classification narrows context windows, filters noise, and routes work before expensive generative synthesis begins. | `<= 1,000` tokens (`NFR-003`) |
+| **System-One (`Sys1`) Decision Engine** | Calibrated structured decision adapter (`context/scripts/decisions/decide.py`) via OpenRouter (TypeSafe Jev), direct TypeSafe API, local open-weights, or `noop` | **Pruning the context space.** Bounded, calibrated semantic classification narrows context windows, filters noise, and routes work before expensive generative synthesis begins. | `<= 1,000` input tokens (`max-input-tokens: 700` on Phase 1 rubrics; `max-output-tokens: 1000` headroom; `NFR-003`) |
 | **System-Two (`Sys2`) Generative Agents** | Frontier and workhorse IDE/CLI LLMs (`small`, `medium`, `large`, `thinking` tiers) | **Generative problem-solving.** Open-ended synthesis, code and test authorship, architecture design, and nuanced judgement operate over the pruned context and handle all escalated reviews. | `80k` to `1M` tokens |
 
 ---
@@ -221,7 +221,7 @@ The compiler in `context/scripts/generators/generate_adapters.py` translates can
 
 ## 6. System-One (`Sys1`) Decision Engine Architecture
 
-`Sys1` adds a bounded (`<= 1,000` tokens), calibrated structured decision layer (`context/scripts/decisions/`) between `Sys0` deterministic scripts and `Sys2` generative agents.
+`Sys1` adds a calibrated structured decision layer (`context/scripts/decisions/`) bounded to `<= 1,000` input tokens (`max-input-tokens: 700` on Phase 1 rubrics, with `max-output-tokens: 1000` headroom for routed reasoning models such as `typesafe/jev-router`) between `Sys0` deterministic scripts and `Sys2` generative agents.
 
 ### 6.1. Naming Convention
 
@@ -292,7 +292,7 @@ Invoked via `uv run python context/scripts/decisions/decide.py <subcommand> [opt
   "action": "short-circuit | narrow | pass | block | escalate-ide | advisory-warn",
   "decision-mode": "system-one | off",
   "provider": "openrouter | typesafe | local | noop",
-  "model": "typesafe/jev-latest",
+  "model": "typesafe/jev-router",
   "confidence": 0.94,
   "threshold": 0.90,
   "degraded": false,
@@ -371,7 +371,7 @@ tiers:
       openrouter:
         family: "jev"
         runtime-alias: "~typesafe/jev-latest"
-        model-slug: "typesafe/jev-latest"
+        model-slug: "typesafe/jev-router"
         base-url: "https://openrouter.ai/api/v1"
         preflight-endpoint: "https://openrouter.ai/api/v1/auth/key"
         api-key-env: "OPENROUTER_API_KEY"
@@ -434,7 +434,7 @@ id: "review-gate"
 version: "1.0.0"
 gate: "review-gate"
 max-input-tokens: 700
-max-output-tokens: 256
+max-output-tokens: 1000
 system-prompt: |
   You are a calibrated software engineering classifier. Return JSON only matching the schema.
 required-output-fields:
@@ -443,6 +443,8 @@ required-output-fields:
   recommended-agents: "list[str]"
   rationale: "str(max-chars=240)"
 ```
+
+Phase 1 rubrics (`prune-rubric.yaml`, `fitness-rubric.yaml`, `triage-rubric.yaml`) enforce `max-input-tokens: 700` (keeping `Sys1` input payloads `<= 1,000` tokens) and set `max-output-tokens: 1000` to give routed reasoning models (`typesafe/jev-router`) reasoning headroom (`decide.py` and `gates/__init__.py` pass `max_tokens=rubric.max_output_tokens`, overriding the `DecisionRequest` default of `256`).
 
 `rubric_loader.py` validates every declared output field and confirms `0.0 <= confidence <= 1.0`. Any mismatch raises `ProviderFaultError(fault_code="invalid-schema", transient=False)`.
 
@@ -490,7 +492,7 @@ One JSON object per line appended exclusively by `telemetry.py`:
   "workflow": "build",
   "gate": "tasks-review",
   "provider": "openrouter",
-  "model": "typesafe/jev-latest",
+  "model": "typesafe/jev-router",
   "tokens-in": 412,
   "tokens-out": 68,
   "spend-usd": 0.0003,
@@ -684,7 +686,7 @@ sequenceDiagram
     CLI->>LUT: get_provider_config("openrouter") + get_gate_config("tasks-review")
     LUT-->>CLI: base-url, model-slug, threshold=0.90, protected-paths
     CLI->>CLI: Check Sys0 protected-paths against touched files
-    CLI->>Prov: invoke(DecisionRequest, timeout=10s, max_tokens=256)
+    CLI->>Prov: invoke(DecisionRequest, timeout=10s, max_tokens=1000)
     Prov-->>CLI: DecisionResponse(verdict="pass", confidence=0.94, spend_usd=0.0003)
     CLI->>Log: append_record(outcome="short-circuit", confidence=0.94, spend_usd=0.0003)
     CLI-->>Orch: stdout JSON {action: "short-circuit", confidence: 0.94, ...} (exit 0)

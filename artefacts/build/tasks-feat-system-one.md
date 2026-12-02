@@ -1,9 +1,10 @@
 # Tasks: System-One Decision Engine Integration
 
 **Branch**: `feat/system-one`  
-**Status**: Planning  
+**Status**: In Progress (MVP Build Complete — Quality Review)  
 **Decision-Mode**: off (remains `off` on this branch until Sprint 4 MVP verification completes)  
-**Date**: 02/12/2026
+**Date**: 02/12/2026  
+**Amended**: 02/12/2026
 
 ---
 
@@ -177,31 +178,31 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 ### Sprint 3: Spend Telemetry, Validators & `decision-mode` Wiring (MVP)
 
-#### - [ ] S3-1. Harness Templates Update (`SYS1-008`)
+#### - [x] S3-1. Harness Templates Update (`SYS1-008`)
 
-- [ ] `@harness-analyst` updates `context/templates/logging-template.md`, `tasks-doc-template.md`, `handoff-template.md`, and `commit-message-template.md`
-- [ ] `verify_typst_formatting.py` and `tech_writing.py spelling` exit `0`
+- [x] `@harness-analyst` updates `context/templates/logging-template.md`, `tasks-doc-template.md`, `handoff-template.md`, and `commit-message-template.md`
+- [x] `verify_typst_formatting.py` and `tech_writing.py spelling` exit `0`
 
-#### - [ ] S3-2. Watermarked `prepare-commit-msg.py` Rollup (`SYS1-009`)
+#### - [x] S3-2. Watermarked `prepare-commit-msg.py` Rollup (`SYS1-009`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_runtime_telemetry.py` covering `0` calls (omitted), healthy delta (`decisions=14/$0.004`), degraded delta (`decisions=3/$0.001/degraded`), and truncated log watermark reset
-- [ ] GREEN: `@harness-analyst` updates `context/scripts/prepare-commit-msg.py`
-- [ ] Coverage >= 95% on added functions
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_runtime_telemetry.py` covering `0` calls (omitted), healthy delta (`decisions=14/$0.004`), degraded delta (`decisions=3/$0.001/degraded`), and truncated log watermark reset
+- [x] GREEN: `@harness-analyst` updates `context/scripts/prepare-commit-msg.py`
+- [x] Coverage >= 95% on added functions
 
-#### - [ ] S3-3. `workspace_conventions.py` Trailer Regex & Metrics Validation (`SYS1-010`)
+#### - [x] S3-3. `workspace_conventions.py` Trailer Regex & Metrics Validation (`SYS1-010`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_validators.py` for `decisions=` trailer grammar and `decision-log.jsonl` `kebab-case` schema validation
-- [ ] GREEN: `@harness-analyst` updates `context/scripts/validators/workspace_conventions.py`
-- [ ] Coverage >= 95% on added functions
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_validators.py` for `decisions=` trailer grammar and `decision-log.jsonl` `kebab-case` schema validation
+- [x] GREEN: `@harness-analyst` updates `context/scripts/validators/workspace_conventions.py`
+- [x] Coverage >= 95% on added functions
 
-#### - [ ] S3-4. `decision-mode` Projection & Tokenomics Audit Skill (`SYS1-011`)
+#### - [x] S3-4. `decision-mode` Projection & Tokenomics Audit Skill (`SYS1-011`)
 
-- [ ] RED: `@functional-tester` writes failing test in `context/scripts/tests/test_e2e_compilation.py` confirming `AGENTS.md` includes `decision-mode` precedence and DoD governance instructions from `agents-md.yaml`
-- [ ] GREEN: `@harness-analyst` updates `context/workflows/agents-md.yaml` and `context/skills/tokenomics-audit.md`, then runs `generate_adapters.py` and `adapter_drift.py`
+- [x] RED: `@functional-tester` writes failing test in `context/scripts/tests/test_e2e_compilation.py` confirming `AGENTS.md` includes `decision-mode` precedence and DoD governance instructions from `agents-md.yaml`
+- [x] GREEN: `@harness-analyst` updates `context/workflows/agents-md.yaml` and `context/skills/tokenomics-audit.md`, then runs `generate_adapters.py` and `adapter_drift.py`
 
-#### - [ ] S3-5. Sprint 3 Standards Sync
+#### - [x] S3-5. Sprint 3 Standards Sync
 
-- [ ] Update `context/standards/workflow-standards.md` (`decision-mode` precedence, DoD governance, and `decisions=<calls>/$<usd>[/degraded]` commit trailer telemetry) upon Sprint 3 completion
+- [x] Update `context/standards/workflow-standards.md` (`decision-mode` precedence, DoD governance, and `decisions=<calls>/$<usd>[/degraded]` commit trailer telemetry) upon Sprint 3 completion
 
 #### S3 Sprint Review
 
@@ -212,37 +213,37 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 ### Sprint 4: Phase 1 MVP Gates, Dual Documentation & Full-Harness Architecture Expansion (MVP)
 
-#### - [ ] S4-1. Phase 1 1:1 Co-Located Gate Scripts & Rubrics (`SYS1-012`)
+#### - [x] S4-1. Phase 1 1:1 Co-Located Gate Scripts & Rubrics (`SYS1-012`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_gates_p1.py` covering `prune.py` + `prune-rubric.yaml` (`< 2,500` tokens, implementer/reviewer parity), `fitness.py` + `fitness-rubric.yaml` (`H1`-`H8` + `R1`-`R7` verdicts), and `triage.py` + `triage-rubric.yaml` (repeated root-cause detection + `< 300` token summary)
-- [ ] GREEN: `@python-coder` implements `context/scripts/decisions/gates/{__init__.py,prune.py,prune-rubric.yaml,fitness.py,fitness-rubric.yaml,triage.py,triage-rubric.yaml}`
-- [ ] BLUE: `@python-coder` refactors prompt payload builders for token budget discipline (`<= 1,000` tokens per call)
-- [ ] Coverage >= 95% on Phase 1 gate modules
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_gates_p1.py` covering `prune.py` + `prune-rubric.yaml` (`< 2,500` tokens, implementer/reviewer parity), `fitness.py` + `fitness-rubric.yaml` (`H1`-`H8` + `R1`-`R7` verdicts), and `triage.py` + `triage-rubric.yaml` (repeated root-cause detection + `< 300` token summary)
+- [x] GREEN: `@python-coder` implements `context/scripts/decisions/gates/{__init__.py,prune.py,prune-rubric.yaml,fitness.py,fitness-rubric.yaml,triage.py,triage-rubric.yaml}`
+- [x] BLUE: `@python-coder` refactors prompt payload builders for token budget discipline (`<= 1,000` tokens per call)
+- [x] Coverage >= 95% on Phase 1 gate modules
 
-#### - [ ] S4-2. Operational Skill & Orchestrator Wiring (`SYS1-013`)
+#### - [x] S4-2. Operational Skill & Orchestrator Wiring (`SYS1-013`)
 
-- [ ] `@harness-analyst` creates `context/skills/system-one-decisions.md` and updates `context/agents/orchestrator.md` (Phase 1 gate invocation, `HANDOFF.md` error/rationale logging, repeated-failure human escalation, workflow DoD governance, zero `*-jev.yaml` invariant)
-- [ ] `agent_definitions.py`, `generate_adapters.py`, and `adapter_drift.py` exit `0`
+- [x] `@harness-analyst` creates `context/skills/system-one-decisions.md` and updates `context/agents/orchestrator.md` (Phase 1 gate invocation, `HANDOFF.md` error/rationale logging, repeated-failure human escalation, workflow DoD governance, zero `*-jev.yaml` invariant)
+- [x] `agent_definitions.py`, `generate_adapters.py`, and `adapter_drift.py` exit `0`
 
-#### - [ ] S4-3. Operational Repository Documentation (`SYS1-014`)
+#### - [x] S4-3. Operational Repository Documentation (`SYS1-014`)
 
-- [ ] `@documentation` updates `README.md`, `context/README.md`, `context/workflows/README.md`, and `context/scripts/validators/README.md`
-- [ ] `tech_writing.py spelling` and `verify_typst_formatting.py` exit `0`
+- [x] `@documentation` updates `README.md`, `context/README.md`, `context/workflows/README.md`, and `context/scripts/validators/README.md`
+- [x] `tech_writing.py spelling` and `verify_typst_formatting.py` exit `0`
 
-#### - [ ] S4-4. Book-Manuscript Documentation (`SYS1-015`)
+#### - [x] S4-4. Book-Manuscript Documentation (`SYS1-015`)
 
-- [ ] `@documentation` updates `context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`, and `context/docs/rhythm-of-delivery.md` (via symlink) with `Sys0`/`Sys1`/`Sys2` framing and SemVer `MINOR` bumps per `doc-standards.md` §8.2
-- [ ] `framework_docs_staleness.py`, `tech_writing.py spelling`, and `verify_typst_formatting.py` exit `0`
+- [x] `@documentation` updates `context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`, and `context/docs/rhythm-of-delivery.md` (via symlink) with `Sys0`/`Sys1`/`Sys2` framing and SemVer `MINOR` bumps per `doc-standards.md` §8.2
+- [x] `framework_docs_staleness.py`, `tech_writing.py spelling`, and `verify_typst_formatting.py` exit `0`
 
-#### - [ ] S4-5. Full-Harness Architecture Expansion (`SYS1-016`)
+#### - [x] S4-5. Full-Harness Architecture Expansion (`SYS1-016`)
 
-- [ ] `@solution-architect` expands `artefacts/architecture/architecture-harness.md` into a comprehensive architecture document covering the entire Agentic Orchestration Harness (canonical core, runtime adapter generators, git-embedded telemetry, `git-subrepo` distribution, `Sys0` validator suite, and `Sys0`/`Sys1`/`Sys2` integration)
-- [ ] `tech_writing.py spelling` and `verify_typst_formatting.py` exit `0`
+- [x] `@solution-architect` expands `artefacts/architecture/architecture-harness.md` into a comprehensive architecture document covering the entire Agentic Orchestration Harness (canonical core, runtime adapter generators, git-embedded telemetry, `git-subrepo` distribution, `Sys0` validator suite, and `Sys0`/`Sys1`/`Sys2` integration)
+- [x] `tech_writing.py spelling` and `verify_typst_formatting.py` exit `0`
 
-#### - [ ] S4-6. Full MVP Verification Sweep (`SYS1-017`)
+#### - [x] S4-6. Full MVP Verification Sweep (`SYS1-017`)
 
-- [ ] `@harness-analyst` runs `generate_adapters.py`, `agent_definitions.py`, `adapter_drift.py`, `framework_docs_staleness.py`, `secrets.py`, and full `uv run pytest context/scripts/tests/ -v`
-- [ ] Zero `*-jev.yaml` files exist in `context/workflows/`
+- [x] `@harness-analyst` runs `generate_adapters.py`, `agent_definitions.py`, `adapter_drift.py`, `framework_docs_staleness.py`, `secrets.py`, and full `uv run pytest context/scripts/tests/ -v`
+- [x] Zero `*-jev.yaml` files exist in `context/workflows/`
 - [ ] Human operator reviews MVP and decides whether to enable `Decision-Mode: system-one` and proceed to Sprints 5 to 6
 
 #### S4 Quality & Holistic Review Gates

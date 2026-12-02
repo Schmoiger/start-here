@@ -93,7 +93,7 @@ Append-only `kebab-case` JSONL telemetry for System-One (`Sys1`) decisions (`REQ
 | `workflow` | yes | Active workflow name, e.g. `build` |
 | `gate` | yes | `Sys1` gate identifier, e.g. `tasks-review`, `prune`, `fitness`, `triage`, `review-gate`, `derive-drift`, `compliance`, `safety` |
 | `provider` | yes | Provider adapter name: `openrouter` \| `typesafe` \| `local` \| `noop` |
-| `model` | yes | Resolved model slug, e.g. `typesafe/jev-latest`, `so1`, `noop` |
+| `model` | yes | Resolved model slug, e.g. `typesafe/jev-router`, `so1`, `noop` |
 | `tokens-in` | yes | Input token count (integer `>= 0`) |
 | `tokens-out` | yes | Output token count (integer `>= 0`) |
 | `spend-usd` | yes | Provider API cost in USD (float `>= 0.0`) |
@@ -105,8 +105,8 @@ Append-only `kebab-case` JSONL telemetry for System-One (`Sys1`) decisions (`REQ
 | `error` | no | Redacted upstream error diagnostic on `degraded` records (secrets stripped) |
 
 ```jsonl
-{"ts":"2026-12-02T12:05:12Z","branch":"feat/system-one","task-id":"BUILD-001","workflow":"build","gate":"tasks-review","provider":"openrouter","model":"typesafe/jev-latest","tokens-in":412,"tokens-out":68,"spend-usd":0.0003,"latency-ms":385,"confidence":0.94,"http-status":200,"outcome":"short-circuit"}
-{"ts":"2026-12-02T12:08:40Z","branch":"feat/system-one","task-id":"BUILD-002","workflow":"build","gate":"review-gate","provider":"openrouter","model":"typesafe/jev-latest","tokens-in":0,"tokens-out":0,"spend-usd":0.0,"latency-ms":142,"confidence":null,"http-status":402,"outcome":"degraded","fault-code":"http-402","error":"Insufficient credits on OpenRouter account"}
+{"ts":"2026-12-02T12:05:12Z","branch":"feat/system-one","task-id":"BUILD-001","workflow":"build","gate":"tasks-review","provider":"openrouter","model":"typesafe/jev-router","tokens-in":412,"tokens-out":68,"spend-usd":0.0003,"latency-ms":385,"confidence":0.94,"http-status":200,"outcome":"short-circuit"}
+{"ts":"2026-12-02T12:08:40Z","branch":"feat/system-one","task-id":"BUILD-002","workflow":"build","gate":"review-gate","provider":"openrouter","model":"typesafe/jev-router","tokens-in":0,"tokens-out":0,"spend-usd":0.0,"latency-ms":142,"confidence":null,"http-status":402,"outcome":"degraded","fault-code":"http-402","error":"Insufficient credits on OpenRouter account"}
 ```
 
 ---

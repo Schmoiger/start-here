@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,18 @@ WORKFLOWS_DIR = REPO_ROOT / "context" / "workflows"
 SMALL_TASK_YAML = WORKFLOWS_DIR / "small-task.yaml"
 KEBAB_CASE_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 P1_GATES = ("prune", "fitness", "triage")
+
+
+@pytest.fixture(autouse=True)
+def isolated_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isolate working directory per test so telemetry logs never pollute the repo."""
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "artefacts" / "build").mkdir(parents=True)
+    (repo / "context").mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / "context" / "models.yaml", repo / "context" / "models.yaml")
+    monkeypatch.chdir(repo)
+    return repo
 
 
 def _estimate_tokens(text: str) -> int:
@@ -829,3 +843,546 @@ def test_triage_should_truncate_overlong_summary_and_fallback_safely_when_degrad
     assert degraded_result.escalation_action == "forward_to_human"
     assert degraded_result.summary_tokens < 300
     assert _estimate_tokens(degraded_result.summary) < 300
+
+
+# ---------------------------------------------------------------------------
+# 5. Unified invoke_gate_rubric + decide.py routing & verdict mapping (BLK-001)
+# ---------------------------------------------------------------------------
+
+
+def test_invoke_gate_rubric_should_load_dotenv_retry_transient_and_log_telemetry(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a repo .env file setting OPENROUTER_API_KEY and DECISION_MODE=system-one
+    from context.scripts.decisions.gates import invoke_gate_rubric, load_gate_rubric
+
+    secret = "sk-or-v1-dotenv-p1-secret-123"
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("DECISION_MODE", raising=False)
+    (isolated_repo / ".env").write_text(
+        f"OPENROUTER_API_KEY={secret}\nDECISION_MODE=system-one\n",
+        encoding="utf-8",
+    )
+
+    fake_provider = FakeGateProvider(  # io-boundary
+        [
+            ProviderFaultError("HTTP 429 rate limit", http_status=429, fault_code="rate-limit", transient=True),
+            _make_response(
+                {
+                    "verdict": "pass",
+                    "confidence": 0.91,
+                    "selected-standards": [],
+                    "selected-rules": [],
+                    "selected-skills": [],
+                    "rationale": "Recovered after transient backoff.",
+                },
+                confidence=0.91,
+            ),
+        ]
+    )
+    sleep_delays: list[float] = []
+    monkeypatch.setattr(decide, "get_provider", lambda *_args, **_kwargs: fake_provider)  # io-boundary
+    monkeypatch.setattr("time.sleep", lambda secs: sleep_delays.append(secs))  # io-boundary
+
+    # When invoke_gate_rubric runs without an explicit provider argument
+    outcome = invoke_gate_rubric(
+        rubric=load_gate_rubric("prune"),
+        user_payload={"task-prompt": "Verify .env loading and retry telemetry."},
+    )
+
+    # Then .env was loaded, transient fault retried with backoff, and REQ-TEL-001 telemetry appended
+    assert os.environ.get("OPENROUTER_API_KEY") == secret
+    assert outcome.degraded is False
+    assert outcome.mode == "system-one"
+    assert outcome.confidence == pytest.approx(0.91)
+    assert len(fake_provider.requests) == 2
+    assert len(sleep_delays) == 1
+    assert 0.0 < sleep_delays[0] <= 10.0
+
+    log_path = isolated_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    lines = log_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    rec = json.loads(lines[0])
+    assert rec["gate"] == "prune"
+    assert rec["outcome"] == "pass"
+    assert rec["confidence"] == pytest.approx(0.91)
+
+
+def test_python_gate_caller_should_redact_secrets_and_log_degraded_on_hard_fault(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a secret in .env and a hard HTTP 401 fault embedding that secret
+    from context.scripts.decisions.gates.fitness import screen_fitness
+
+    secret = "sk-or-v1-hard-401-secret-xyz"
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    (isolated_repo / ".env").write_text(f"OPENROUTER_API_KEY={secret}\n", encoding="utf-8")
+
+    failing_provider = FakeGateProvider(  # io-boundary
+        [
+            ProviderFaultError(
+                f"Invalid API key provided: {secret}",
+                http_status=401,
+                fault_code="auth-error",
+                transient=False,
+            )
+        ]
+    )
+    sleep_delays: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda secs: sleep_delays.append(secs))  # io-boundary
+
+    # When screen_fitness runs with injected FakeGateProvider
+    result = screen_fitness(
+        task_summary="Check secret redaction in Python gate call.",
+        metrics={"estimated_primary_files": 1, "estimated_changed_lines": 10},
+        provider=failing_provider,
+        workflow_path=SMALL_TASK_YAML,
+    )
+
+    # Then zero retries happen, secret is redacted in result and decision-log.jsonl, and outcome=degraded
+    assert len(failing_provider.requests) == 1
+    assert sleep_delays == []
+    assert result.degraded is True
+    assert result.error_message is not None
+    assert secret not in result.error_message
+    assert "[REDACTED]" in result.error_message
+    assert secret not in result.rationale
+
+    log_path = isolated_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    raw_log = log_path.read_text(encoding="utf-8")
+    assert secret not in raw_log
+    rec = json.loads(raw_log.strip())
+    assert rec["gate"] == "fitness"
+    assert rec["outcome"] == "degraded"
+    assert rec["http-status"] == 401
+    assert rec["fault-code"] == "auth-error"
+
+
+@pytest.mark.parametrize(
+    ("raw_verdict", "expected_action", "expected_outcome"),
+    [
+        ("red", "block", "block"),
+        ("amber", "narrow", "narrow"),
+        ("green", "pass", "pass"),
+        ("block", "block", "block"),
+        ("escalate", "escalate-ide", "escalate"),
+        ("forward-to-human", "escalate-ide", "escalate"),
+        ("resolve-dispatch", "pass", "pass"),
+        ("resolve-document", "pass", "pass"),
+        ("unexpected-verdict", "escalate-ide", "escalate"),
+    ],
+)
+def test_decide_map_verdict_to_action_should_map_phase1_and_fail_safe_verdicts(
+    raw_verdict: str,
+    expected_action: str,
+    expected_outcome: str,
+) -> None:
+    # Given high confidence above threshold and each Phase 1 / fail-safe verdict token
+    action, outcome, _reason = decide._map_verdict_to_action(
+        gate="fitness",
+        build_gate=None,
+        verdict={"verdict": raw_verdict},
+        confidence=0.95,
+        threshold=0.85,
+        allow_zero_reviewer=False,
+        narrow_only=False,
+    )
+
+    # Then negative/escalation/unknown verdicts never map to pass
+    assert action == expected_action
+    assert outcome == expected_outcome
+
+
+def test_cli_evaluate_fitness_should_route_through_screen_fitness_and_map_red_amber_green(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given a fitness CLI payload with RED H1 (> 5 files) even when the model returns green
+    payload_path = isolated_repo / "fitness-red.json"
+    payload_path.write_text(
+        json.dumps(
+            {
+                "task-id": "BLK-001-FIT",
+                "task-summary": "Touch 7 files across multiple subsystems.",
+                "metrics": {
+                    "estimated_primary_files": 7,
+                    "estimated_changed_lines": 250,
+                    "bundled_logical_units": 1,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    optimistic_provider = FakeGateProvider(  # io-boundary
+        [
+            _make_response(
+                {
+                    "verdict": "green",
+                    "confidence": 0.95,
+                    "lean-away-items": [],
+                    "recommended-workflow": "small-task",
+                    "rationale": "Looks fine.",
+                },
+                confidence=0.95,
+            )
+        ]
+    )
+    monkeypatch.setattr(decide, "get_provider", lambda *_args, **_kwargs: optimistic_provider)  # io-boundary
+
+    # When decide.py evaluate runs --gate fitness
+    rc = decide.main(
+        [
+            "evaluate",
+            "--gate",
+            "fitness",
+            "--input",
+            str(payload_path),
+            "--decision-mode",
+            "system-one",
+            "--provider",
+            "openrouter",
+        ]
+    )
+
+    # Then H1 RED heuristic overrides green -> action=block, outcome=block, and human approval stays required
+    captured = capsys.readouterr()
+    assert rc == 0
+    out = json.loads(captured.out)
+    assert out["action"] == "block"
+    assert out["payload"]["verdict"] == "RED"
+    assert out["payload"]["heuristics"]["H1"] == "RED"
+    assert out["payload"]["requires-human-approval"] is True
+
+    log_lines = (
+        isolated_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    ).read_text(encoding="utf-8").splitlines()
+    assert len(log_lines) == 1
+    assert json.loads(log_lines[0])["outcome"] == "block"
+
+
+@pytest.mark.parametrize(
+    ("raw_verdict", "expected_cli_action", "expected_outcome", "expected_escalation_action"),
+    [
+        ("forward-to-human", "escalate-ide", "escalate", "forward_to_human"),
+        ("resolve-dispatch", "pass", "pass", "resolve_dispatch"),
+        ("resolve-document", "pass", "pass", "resolve_document"),
+    ],
+)
+def test_cli_evaluate_triage_should_route_through_triage_failure_and_map_verdicts(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw_verdict: str,
+    expected_cli_action: str,
+    expected_outcome: str,
+    expected_escalation_action: str,
+) -> None:
+    # Given consecutive identical failure traces piped via CLI payload
+    payload_path = isolated_repo / "triage.json"
+    payload_path.write_text(
+        json.dumps(
+            {
+                "task-id": "BLK-001-TRI",
+                "failure-outputs": [
+                    "Traceback:\n  line 10\nValueError: bad input",
+                    "Traceback:\n  line 22\nValueError: bad input",
+                ],
+                "escalation-context": "Subtask failed twice on validation.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    fake_provider = FakeGateProvider(  # io-boundary
+        [
+            _make_response(
+                {
+                    "verdict": raw_verdict,
+                    "confidence": 0.91,
+                    "same-root-failure": "true",
+                    "root-cause": "ValueError: bad input",
+                    "summary": "Repeated ValueError across two attempts.",
+                    "rationale": "Classified triage verdict.",
+                },
+                confidence=0.91,
+            )
+        ]
+    )
+    monkeypatch.setattr(decide, "get_provider", lambda *_args, **_kwargs: fake_provider)  # io-boundary
+
+    # When decide.py evaluate runs --gate triage
+    rc = decide.main(
+        [
+            "evaluate",
+            "--gate",
+            "triage",
+            "--input",
+            str(payload_path),
+            "--decision-mode",
+            "system-one",
+            "--provider",
+            "openrouter",
+        ]
+    )
+
+    # Then CLI routes through triage_failure (same-root-failure + bounded summary) and maps verdict cleanly
+    captured = capsys.readouterr()
+    assert rc == 0
+    out = json.loads(captured.out)
+    assert out["action"] == expected_cli_action
+    assert out["payload"]["same-root-failure"] is True
+    assert out["payload"]["escalation-action"] == expected_escalation_action
+    assert out["payload"]["summary-tokens"] < 300
+
+    log_lines = (
+        isolated_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    ).read_text(encoding="utf-8").splitlines()
+    assert len(log_lines) == 1
+    assert json.loads(log_lines[0])["outcome"] == expected_outcome
+
+
+def test_cli_evaluate_prune_should_route_through_prune_context_and_enforce_budget(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given a prune CLI payload with oversized selected sections and a baseline parity citation
+    standards, rules, skills = _sample_candidates()
+    payload_path = isolated_repo / "prune.json"
+    payload_path.write_text(
+        json.dumps(
+            {
+                "task-id": "BLK-001-PRU",
+                "task-prompt": "Implement Python tests.",
+                "role": "reviewer",
+                "baseline-citations": ["context/standards/testing-standards.md§TDD Cycle"],
+                "standards": standards,
+                "rules": rules,
+                "skills": skills,
+            }
+        ),
+        encoding="utf-8",
+    )
+    fake_provider = FakeGateProvider(  # io-boundary
+        [
+            _make_response(
+                {
+                    "verdict": "pass",
+                    "confidence": 0.92,
+                    "selected-standards": [f"{item['path']}§{item['section']}" for item in standards],
+                    "selected-rules": [item["path"] for item in rules],
+                    "selected-skills": [item["path"] for item in skills],
+                    "rationale": "Selected all candidates.",
+                },
+                confidence=0.92,
+            )
+        ]
+    )
+    monkeypatch.setattr(decide, "get_provider", lambda *_args, **_kwargs: fake_provider)  # io-boundary
+
+    # When decide.py evaluate runs --gate prune
+    rc = decide.main(
+        [
+            "evaluate",
+            "--gate",
+            "prune",
+            "--input",
+            str(payload_path),
+            "--decision-mode",
+            "system-one",
+            "--provider",
+            "openrouter",
+        ]
+    )
+
+    # Then prune_context enforces < 2,500 token budget and baseline parity while logging telemetry
+    captured = capsys.readouterr()
+    assert rc == 0
+    out = json.loads(captured.out)
+    assert out["action"] == "pass"
+    assert out["payload"]["overhead-tokens"] < 2500
+    assert "context/standards/testing-standards.md§TDD Cycle" in out["payload"]["standard-citations"]
+
+    log_lines = (
+        isolated_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    ).read_text(encoding="utf-8").splitlines()
+    assert len(log_lines) == 1
+    assert json.loads(log_lines[0])["gate"] == "prune"
+
+
+# ---------------------------------------------------------------------------
+# 6. Shared payload compaction & fitness edge branches
+# ---------------------------------------------------------------------------
+
+
+def test_token_estimation_and_truncation_should_handle_empty_zero_budget_and_single_long_token() -> None:
+    # Given empty/whitespace text and an unbreakable single token exceeding a tight budget
+    from context.scripts.decisions.gates import estimate_tokens, truncate_to_token_budget
+
+    long_token = "x" * 80
+
+    # When estimating tokens and truncating with zero or tight token budgets
+    # Then empty inputs return 0 / "", and long single tokens are char-truncated within budget
+    assert estimate_tokens("") == 0
+    assert estimate_tokens("   \n\t  ") == 0
+    assert truncate_to_token_budget("hello world", 0) == ""
+    assert truncate_to_token_budget("hello world", -5) == ""
+
+    truncated = truncate_to_token_budget(long_token, 3)
+    assert truncated.endswith("...")
+    assert estimate_tokens(truncated) <= 3
+
+
+def test_fit_payload_to_budget_should_compact_text_keys_list_keys_and_remaining_fields() -> None:
+    # Given a payload exceeding budget across text_keys, list_keys, and fallback fields
+    from context.scripts.decisions.gates import (
+        _payload_tokens,
+        fit_payload_to_budget,
+    )
+
+    long_text = " ".join(f"word{i}" for i in range(180))
+    payload_text_heavy = {
+        "missing-check": 123,
+        "empty-str": "",
+        "summary": long_text,
+        "meta": "short",
+    }
+
+    # When compacting primarily via text_keys
+    compacted_text = fit_payload_to_budget(
+        payload_text_heavy,
+        max_tokens=80,
+        text_keys=("nonexistent", "missing-check", "empty-str", "summary"),
+    )
+
+    # Then text compaction brings the serialized payload within the 80-token ceiling
+    assert _payload_tokens(compacted_text) <= 80
+    assert compacted_text["summary"].endswith("...")
+    assert compacted_text["meta"] == "short"
+
+    # Given a payload whose list_keys also exceed a tight ceiling after text_keys floor at 8 tokens
+    payload_list_heavy = {
+        "summary": long_text,
+        "items": [f"item-{i}-payload" for i in range(30)],
+    }
+    compacted_list = fit_payload_to_budget(
+        payload_list_heavy,
+        max_tokens=45,
+        text_keys=("summary",),
+        list_keys=("absent-list", "items"),
+    )
+
+    # Then list_keys are popped until the payload fits within 45 tokens
+    assert _payload_tokens(compacted_list) <= 45
+    assert len(compacted_list["items"]) < 30
+
+    # Given an oversized payload with unlisted str and list keys requiring the fallback pass
+    payload_fallback = {
+        "notes": " ".join(f"note{i}" for i in range(120)),
+        "extra-list": [f"entry-{i}-long-value" for i in range(25)],
+        "tail": "short",
+    }
+    compacted_fallback = fit_payload_to_budget(payload_fallback, max_tokens=55)
+
+    # Then the generic fallback pass compacts unlisted strings/lists within the 55-token ceiling
+    assert _payload_tokens(compacted_fallback) <= 55
+    assert len(compacted_fallback["extra-list"]) < 25
+
+
+def test_fitness_should_fallback_to_default_rubric_questions_when_workflow_yaml_malformed(
+    isolated_repo: Path,
+) -> None:
+    # Given workflow YAML files that are malformed, non-dict, non-list questions, or contain non-dict items
+    from context.scripts.decisions.gates.fitness import screen_fitness
+
+    bad_yaml = isolated_repo / "bad.yaml"
+    bad_yaml.write_text("key: [unclosed\n", encoding="utf-8")
+
+    non_dict_yaml = isolated_repo / "list.yaml"
+    non_dict_yaml.write_text("- item1\n- item2\n", encoding="utf-8")
+
+    bad_questions_yaml = isolated_repo / "bad-questions.yaml"
+    bad_questions_yaml.write_text("fitness:\n  rubric:\n    questions: not-a-list\n", encoding="utf-8")
+
+    mixed_questions_yaml = isolated_repo / "mixed-questions.yaml"
+    mixed_questions_yaml.write_text(
+        "fitness:\n  rubric:\n    questions:\n      - not-a-dict\n      - id: R1\n        question: Custom R1?\n",
+        encoding="utf-8",
+    )
+
+    responses = [
+        _make_response(
+            {
+                "verdict": "green",
+                "confidence": 0.92,
+                "lean-away-items": [],
+                "recommended-workflow": "small-task",
+                "rationale": "Fallback prompts worked.",
+            }
+        )
+        for _ in range(4)
+    ]
+    fake_provider = FakeGateProvider(responses)  # io-boundary
+
+    # When screen_fitness runs against each malformed/partial workflow file
+    results = [
+        screen_fitness(
+            task_summary="Small change.",
+            metrics={"estimated_primary_files": 1, "estimated_changed_lines": 10},
+            provider=fake_provider,
+            workflow_path=wf_path,
+        )
+        for wf_path in (bad_yaml, non_dict_yaml, bad_questions_yaml, mixed_questions_yaml)
+    ]
+
+    # Then all four evaluations succeed with default/partial R1-R7 prompts and GREEN verdict
+    assert all(res.verdict == "GREEN" for res in results)
+    assert fake_provider.requests[3].user_payload["rubric-questions"]["R1"] == "Custom R1?"
+
+
+def test_fitness_should_coerce_unknown_verdict_and_upgrade_green_with_lean_away_items() -> None:
+    # Given Sys1 returning an out-of-severity verdict ('pass') and a 'green' verdict with lean-away items
+    from context.scripts.decisions.gates.fitness import screen_fitness
+
+    fake_provider = FakeGateProvider(  # io-boundary
+        [
+            _make_response(
+                {
+                    "verdict": "pass",
+                    "confidence": 0.90,
+                    "lean-away-items": [],
+                    "recommended-workflow": "small-task",
+                    "rationale": "Non-color verdict coerced to AMBER.",
+                }
+            ),
+            _make_response(
+                {
+                    "verdict": "green",
+                    "confidence": 0.91,
+                    "lean-away-items": ["R2"],
+                    "recommended-workflow": "small-task",
+                    "rationale": "R2 leaned away despite green label.",
+                }
+            ),
+        ]
+    )
+
+    # When screening fitness for both responses
+    coerced_res = screen_fitness(
+        task_summary="Minor refactor.",
+        metrics={"estimated_primary_files": 1, "estimated_changed_lines": 15},
+        provider=fake_provider,
+    )
+    lean_away_res = screen_fitness(
+        task_summary="Minor refactor with R2 lean-away.",
+        metrics={"estimated_primary_files": 1, "estimated_changed_lines": 15},
+        provider=fake_provider,
+    )
+
+    # Then unknown verdict becomes AMBER and green+lean-away upgrades to AMBER
+    assert coerced_res.verdict == "AMBER"
+    assert lean_away_res.verdict == "AMBER"
+    assert lean_away_res.rubric_scores["R2"] == "AMBER"
+    assert lean_away_res.lean_away_items == ["R2"]

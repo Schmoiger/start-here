@@ -4,7 +4,8 @@
 **To**: @human-operator
 **Date**: 2026-12-02
 **Workflow**: build
-**Phase**: sprint-4 (MVP Sprints 0–4 complete; ready for PR / quality review)
+**Phase**: quality-review (APPROVED — 98% decision coverage, 525 passed)
+**Decision-Mode**: off
 **Status**: ready
 
 ---
@@ -45,20 +46,22 @@ MVP Sprints 0–4 (`SYS1-000` through `SYS1-017`) are complete on `feat/system-o
 
 ## Artefacts
 
-- **Product**: `artefacts/product/requirements.md`, `artefacts/product/discovery-notes.md`, `artefacts/product/user-stories.md`, `artefacts/product/open-questions.md`
+- **Product**: `artefacts/product/requirements-harness.md`, `artefacts/product/discovery-notes-harness.md`, `artefacts/product/user-stories-harness.md`, `artefacts/product/open-questions-harness.md`
+- **Architecture**: `artefacts/architecture/architecture-harness.md`, `artefacts/architecture/architecture-decision-harness.md`
 - **Archive**: `artefacts/build/archive/handoff-2026-11-11-b008.md`
 
 ---
 
 ## Context
 
-**Architecture Reference**: `context/docs/agentic-framework.md`
+**Architecture Reference**: `artefacts/architecture/architecture-harness.md`
 **Model Registry Reference**: `context/models.yaml`
+**Decision-Mode Status & Rationale**: `off` on branch `feat/system-one` during MVP build & quality-review (`tasks-feat-system-one.md` § Decisions); all underlying checks execute via `Sys0` validators and `Sys2` specialist reviews (`ADR-004`).
 
 **Key Decisions**:
-- Adapter-based architecture (no vendor hardcoding); primary initial provider is TypeSafe Jev accessed via OpenRouter's wrapper (`OPENROUTER_API_KEY` in gitignored `.env`).
-- Single canonical workflow set (`context/workflows/*.yaml`) with execution-mode switching (`system_one` vs `off`/IDE) governed by precedence: per-invocation flag/env → per-branch (`tasks-{branch}.md` / `HANDOFF.md`) → repo init (`.agent-targets`, reused without adding new root dotfiles) → safe fallback (`off`).
-- Graceful degradation with session circuit-breaker on API failure / HTTP 402 exhausted credits (falls back to IDE LLM evaluation; never crashes or auto-passes a quality gate).
-- Spend & token telemetry logged per call (`artefacts/build/metrics/decision-log.jsonl`) and rolled up via watermark into `Agent-Session:` git trailers (`decisions=...`).
+- Adapter-based `Sys1` architecture (no vendor hardcoding); primary initial provider is TypeSafe Jev accessed via OpenRouter (`typesafe/jev-router`, `OPENROUTER_API_KEY` in gitignored `.env`).
+- Single canonical workflow set (`context/workflows/*.yaml`) with `decision-mode` switching (`system-one` vs `off`) governed by 4-level precedence (`ADR-002`): CLI/env → branch (`tasks-{branch}.md` / `HANDOFF.md`) → repo init (`.agent-targets`) → fallback (`off`).
+- Bounded exponential backoff on transient faults (`429`/`5xx`/timeout), immediate verbatim error surfacing on hard faults (`401`/`402`/invalid-schema), `HANDOFF.md` logging, and human escalation on repeated failure (`ADR-003`).
+- Spend & token telemetry logged per call (`artefacts/build/metrics/decision-log.jsonl`) and rolled up via `.git/.decisions-watermark.json` into `Agent-Session:` git trailers (`decisions=<calls>/$<usd>[/degraded]`).
 - Incidental bug fixes included: `secrets.md` / `secrets.py` false-positive on gitignored local `.env`, and `init.sh` missing unhappy-path credential/availability verification.
-- Dual documentation scope: operational repo docs (`README.md`, `context/README.md`, etc.) plus book-manuscript framework docs (`context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`).
+- Dual documentation scope: operational repo docs (`README.md`, `context/README.md`, etc.) plus book-manuscript framework docs (`context/docs/agentic-framework.md`, `context/docs/agentic-framework-reference.md`, `context/docs/rhythm-of-delivery.md`).

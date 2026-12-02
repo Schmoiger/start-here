@@ -23,13 +23,13 @@ tiers:
     name: "Decision (Structured / Typed / Instant)"
     description: "Fast structured decision model for routing, classification, and decision points — returns a typed, predictable answer rather than generated prose."
     cost_tier: "low"
-    token_budget_guideline: "up to 1k tokens per decision"
+    token_budget_guideline: "Sys1 input payload <= 1,000 tokens (max-input-tokens: 700 on Phase 1 rubrics) with max-output-tokens: 1000 headroom for routed reasoning models (typesafe/jev-router)"
     typical_tasks:
       - Request/model routing and agent tool-call gating
       - Classification and tagging at scale
       - Structured yes/no and precedence decisions before dispatching heavier tiers
     default-provider: "openrouter"
-    max-total-tokens: 1000
+    max-total-tokens: 1000  # Sys1 input payload budget (<= 1,000 tokens); Phase 1 rubrics reserve max-output-tokens: 1000 headroom for routed reasoning models
     retry-max-attempts: 3
     providers:
       openrouter:

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import fnmatch
 import json
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -42,6 +44,7 @@ _GATES = (
 _BASE_BACKOFF_SECONDS = 0.5
 _MAX_BACKOFF_SECONDS = 10.0
 _DEFAULT_GATE_THRESHOLD = 0.85
+_PHASE1_GATES = frozenset({"prune", "fitness", "triage"})
 _PATH_PAYLOAD_KEYS = (
     "files",
     "paths",
@@ -51,6 +54,48 @@ _PATH_PAYLOAD_KEYS = (
     "touched_files",
     "file",
     "path",
+)
+
+
+@dataclass(frozen=True)
+class EvaluationResult:
+    """Normalized result of evaluating a System-One gate rubric."""
+
+    action: str
+    outcome: str
+    reason: str
+    decision_mode: str
+    provider: str
+    model: str
+    confidence: float | None
+    threshold: float
+    degraded: bool
+    verdict: dict[str, Any] | None
+    http_status: int | None = None
+    fault_code: str | None = None
+    error_message: str | None = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    spend_usd: float = 0.0
+    latency_ms: int = 0
+
+
+@dataclass
+class _CliEvalContext:
+    """Per-call CLI metadata shared across Phase 1 gate dispatch."""
+
+    repo_root: Path
+    branch: str
+    task_id: str
+    workflow: str
+    build_gate: str | None
+    provider_name: str
+    last_result: EvaluationResult | None = None
+
+
+_CLI_EVAL_CONTEXT: contextvars.ContextVar[_CliEvalContext | None] = contextvars.ContextVar(
+    "decide_cli_eval_context",
+    default=None,
 )
 
 
@@ -230,7 +275,13 @@ def _invoke_with_retry(
                 time.sleep(delay)
                 continue
             elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
-            return None, exc, elapsed_ms
+            redacted = ProviderFaultError(
+                redact_secrets(str(exc), secrets),
+                http_status=exc.http_status,
+                fault_code=exc.fault_code,
+                transient=exc.transient,
+            )
+            return None, redacted, elapsed_ms
         except Exception as exc:
             elapsed_ms = max(0, int((time.perf_counter() - started) * 1000))
             fault = ProviderFaultError(
@@ -259,19 +310,31 @@ def _map_verdict_to_action(
         return "escalate-ide", "escalate", "confidence-below-threshold"
 
     raw_verdict = str(verdict.get("verdict") or verdict.get("action") or "pass").strip().lower()
-    if raw_verdict in {"escalate", "escalate-ide"}:
+    if raw_verdict in {"escalate", "escalate-ide", "forward-to-human", "forward_to_human"}:
         return "escalate-ide", "escalate", "model-escalated"
-    if raw_verdict == "block":
+    if raw_verdict in {"block", "red"}:
         return "block", "block", "policy-blocked"
     if raw_verdict == "advisory-warn":
         return "advisory-warn", "pass", "advisory-warning"
+    if raw_verdict not in {
+        "pass",
+        "green",
+        "narrow",
+        "amber",
+        "short-circuit",
+        "resolve-dispatch",
+        "resolve_dispatch",
+        "resolve-document",
+        "resolve_document",
+    }:
+        return "escalate-ide", "escalate", "unknown-verdict"
 
     if gate == "review-gate" or build_gate is not None:
-        if narrow_only or not allow_zero_reviewer or raw_verdict == "narrow":
+        if narrow_only or not allow_zero_reviewer or raw_verdict in {"narrow", "amber"}:
             return "narrow", "narrow", "confidence-met-narrow"
         return "short-circuit", "short-circuit", "confidence-met"
 
-    if raw_verdict == "narrow":
+    if raw_verdict in {"narrow", "amber"}:
         return "narrow", "narrow", "confidence-met-narrow"
     if raw_verdict == "short-circuit":
         return "short-circuit", "short-circuit", "confidence-met"
@@ -299,6 +362,7 @@ def _record_and_emit_degraded(
     fault_code: str,
     error_message: str,
     secrets: tuple[str, ...],
+    payload: dict[str, Any] | None = None,
 ) -> None:
     """Print redacted fault diagnostic, append degraded telemetry, and emit escalate-ide JSON."""
     redacted_msg = redact_secrets(error_message, secrets)
@@ -334,13 +398,537 @@ def _record_and_emit_degraded(
             "http-status": http_status,
             "error-message": redacted_msg,
             "reason": fault_code,
-            "payload": {},
+            "payload": {} if payload is None else payload,
             "tokens-in": 0,
             "tokens-out": 0,
             "spend-usd": 0.0,
             "latency-ms": latency_ms,
         }
     )
+
+
+def evaluate(
+    *,
+    gate: str,
+    user_payload: dict[str, Any],
+    rubric: Rubric | None = None,
+    build_gate: str | None = None,
+    decision_mode: str | None = None,
+    provider_name: str | None = None,
+    provider: Any | None = None,
+    task_id: str | None = None,
+    workflow: str | None = None,
+    branch: str | None = None,
+    repo_root: Path | None = None,
+    record_telemetry: bool = True,
+) -> EvaluationResult:
+    """Resolve mode/provider, invoke rubric with ADR-003 backoff, and log REQ-TEL-001 telemetry."""
+    cli_ctx = _CLI_EVAL_CONTEXT.get()
+    active_root = repo_root or (cli_ctx.repo_root if cli_ctx is not None else _resolve_repo_root())
+    load_dotenv(active_root / ".env")
+    models_path = _resolve_models_path(active_root)
+    cfg = load_decision_config(models_path=models_path)
+    secrets = _collect_secrets(cfg)
+
+    effective_build_gate = build_gate if build_gate is not None else (cli_ctx.build_gate if cli_ctx is not None else None)
+    effective_branch = branch if branch is not None else (cli_ctx.branch if cli_ctx is not None else None)
+    effective_task_id = task_id or (cli_ctx.task_id if cli_ctx is not None else None) or str(user_payload.get("task-id") or "UNSPECIFIED")
+    effective_workflow = workflow or (cli_ctx.workflow if cli_ctx is not None else None) or str(user_payload.get("workflow") or "build")
+    effective_provider_name = provider_name if provider_name is not None else (cli_ctx.provider_name if cli_ctx is not None else None)
+    should_record = cli_ctx is None and record_telemetry
+
+    threshold, allow_zero_reviewer, narrow_only = _resolve_gate_policy(
+        gate=gate,
+        build_gate=effective_build_gate,
+        cfg=cfg,
+        models_path=models_path,
+    )
+
+    explicit_mode = decision_mode.strip().lower() if decision_mode is not None else None
+    if explicit_mode == "off":
+        resolved_mode = "off"
+        resolved_provider = "noop"
+    elif explicit_mode is None and provider is not None:
+        resolved = resolve_mode(
+            decision_mode="system-one",
+            provider=effective_provider_name or getattr(provider, "name", None),
+            branch=effective_branch,
+            repo_root=active_root,
+        )
+        resolved_mode = resolved.decision_mode
+        resolved_provider = resolved.provider
+    else:
+        resolved = resolve_mode(
+            decision_mode=decision_mode,
+            provider=effective_provider_name,
+            branch=effective_branch,
+            repo_root=active_root,
+        )
+        resolved_mode = resolved.decision_mode
+        resolved_provider = resolved.provider
+
+    if resolved_mode == "off":
+        result = EvaluationResult(
+            action="escalate-ide",
+            outcome="escalate",
+            reason="decision-mode-off",
+            decision_mode="off",
+            provider="noop",
+            model=_provider_model_slug("noop", models_path),
+            confidence=None,
+            threshold=threshold,
+            degraded=False,
+            verdict=None,
+        )
+        if cli_ctx is not None:
+            cli_ctx.last_result = result
+        return result
+
+    active_provider_name = (
+        str(getattr(provider, "name", None) or resolved_provider)
+        if provider is not None
+        else resolved_provider
+    )
+    model_slug = _provider_model_slug(active_provider_name, models_path)
+    protected_patterns = tuple(str(p) for p in cfg.get("protected-paths", []))
+    matched_protected = _find_protected_matches(user_payload, protected_patterns)
+    if matched_protected:
+        result = EvaluationResult(
+            action="escalate-ide",
+            outcome="escalate",
+            reason="protected-path",
+            decision_mode=resolved_mode,
+            provider=active_provider_name,
+            model=model_slug,
+            confidence=0.0,
+            threshold=threshold,
+            degraded=False,
+            verdict={"matched-protected-paths": matched_protected},
+        )
+        if cli_ctx is not None:
+            cli_ctx.last_result = result
+        return result
+
+    branch_name = effective_branch or _resolve_branch(None, active_root) or "unknown"
+    gate_label = effective_build_gate or gate
+
+    try:
+        active_rubric = rubric if rubric is not None else _load_gate_rubric(gate, active_root)
+        active_provider = (
+            provider
+            if provider is not None
+            else get_provider(resolved_provider, models_path=models_path)
+        )
+    except (ProviderFaultError, ValueError, KeyError) as exc:
+        fault_code = exc.fault_code if isinstance(exc, ProviderFaultError) else "configuration-error"
+        http_status = exc.http_status if isinstance(exc, ProviderFaultError) else None
+        redacted_msg = redact_secrets(str(exc), secrets)
+        if should_record:
+            telemetry.append_record(
+                repo_root=active_root,
+                branch=branch_name,
+                task_id=effective_task_id,
+                workflow=effective_workflow,
+                gate=gate_label,
+                provider=active_provider_name,
+                model=model_slug,
+                tokens_in=0,
+                tokens_out=0,
+                spend_usd=0.0,
+                latency_ms=0,
+                confidence=None,
+                outcome="degraded",
+                http_status=http_status,
+                fault_code=fault_code,
+                error=redacted_msg,
+                secrets=secrets,
+            )
+        result = EvaluationResult(
+            action="escalate-ide",
+            outcome="degraded",
+            reason=fault_code,
+            decision_mode=resolved_mode,
+            provider=active_provider_name,
+            model=model_slug,
+            confidence=None,
+            threshold=threshold,
+            degraded=True,
+            verdict=None,
+            http_status=http_status,
+            fault_code=fault_code,
+            error_message=redacted_msg,
+        )
+        if cli_ctx is not None:
+            cli_ctx.last_result = result
+        return result
+
+    request = DecisionRequest(
+        rubric_id=active_rubric.id,
+        system_prompt=active_rubric.system_prompt,
+        user_payload=user_payload,
+        response_schema=active_rubric.required_output_fields,
+        max_tokens=active_rubric.max_output_tokens,
+    )
+    max_attempts = max(1, int(cfg.get("retry-max-attempts", 3)))
+    response, fault, elapsed_ms = _invoke_with_retry(
+        provider=active_provider,
+        request=request,
+        max_attempts=max_attempts,
+        secrets=secrets,
+    )
+
+    if fault is not None or response is None:
+        fault_obj = fault or ProviderFaultError("Unknown decision fault", fault_code="transport-error")
+        redacted_msg = redact_secrets(str(fault_obj), secrets)
+        if should_record:
+            telemetry.append_record(
+                repo_root=active_root,
+                branch=branch_name,
+                task_id=effective_task_id,
+                workflow=effective_workflow,
+                gate=gate_label,
+                provider=active_provider_name,
+                model=model_slug,
+                tokens_in=0,
+                tokens_out=0,
+                spend_usd=0.0,
+                latency_ms=elapsed_ms,
+                confidence=None,
+                outcome="degraded",
+                http_status=fault_obj.http_status,
+                fault_code=fault_obj.fault_code,
+                error=redacted_msg,
+                secrets=secrets,
+            )
+        result = EvaluationResult(
+            action="escalate-ide",
+            outcome="degraded",
+            reason=fault_obj.fault_code,
+            decision_mode=resolved_mode,
+            provider=active_provider_name,
+            model=model_slug,
+            confidence=None,
+            threshold=threshold,
+            degraded=True,
+            verdict=None,
+            http_status=fault_obj.http_status,
+            fault_code=fault_obj.fault_code,
+            error_message=redacted_msg,
+            latency_ms=elapsed_ms,
+        )
+        if cli_ctx is not None:
+            cli_ctx.last_result = result
+        return result
+
+    action, outcome, reason = _map_verdict_to_action(
+        gate=gate,
+        build_gate=effective_build_gate,
+        verdict=response.verdict,
+        confidence=response.confidence,
+        threshold=threshold,
+        allow_zero_reviewer=allow_zero_reviewer,
+        narrow_only=narrow_only,
+    )
+    latency_ms = response.latency_ms if response.latency_ms > 0 else elapsed_ms
+    if should_record:
+        telemetry.append_record(
+            repo_root=active_root,
+            branch=branch_name,
+            task_id=effective_task_id,
+            workflow=effective_workflow,
+            gate=gate_label,
+            provider=response.provider,
+            model=response.model,
+            tokens_in=response.tokens_in,
+            tokens_out=response.tokens_out,
+            spend_usd=response.spend_usd,
+            latency_ms=latency_ms,
+            confidence=response.confidence,
+            outcome=outcome,
+            http_status=response.http_status,
+            secrets=secrets,
+        )
+    result = EvaluationResult(
+        action=action,
+        outcome=outcome,
+        reason=reason,
+        decision_mode=resolved_mode,
+        provider=response.provider,
+        model=response.model,
+        confidence=float(response.confidence),
+        threshold=threshold,
+        degraded=False,
+        verdict=dict(response.verdict),
+        http_status=response.http_status,
+        tokens_in=response.tokens_in,
+        tokens_out=response.tokens_out,
+        spend_usd=response.spend_usd,
+        latency_ms=latency_ms,
+    )
+    if cli_ctx is not None:
+        cli_ctx.last_result = result
+    return result
+
+
+def _normalize_fitness_metrics(user_payload: dict[str, Any]) -> dict[str, Any]:
+    """Extract and normalize H1-H8 fitness metrics from a CLI JSON payload."""
+    raw_metrics = user_payload.get("metrics")
+    source = raw_metrics if isinstance(raw_metrics, dict) else user_payload
+    return {str(key).replace("-", "_"): val for key, val in source.items()}
+
+
+def _extract_failure_outputs(user_payload: dict[str, Any]) -> list[str]:
+    """Extract failure output strings from a CLI JSON payload for triage_failure."""
+    raw_failures = (
+        user_payload.get("failure-outputs")
+        or user_payload.get("failure_outputs")
+        or user_payload.get("failures")
+    )
+    if isinstance(raw_failures, list):
+        return [str(item) for item in raw_failures]
+    if isinstance(raw_failures, str) and raw_failures.strip():
+        return [raw_failures]
+    for fallback_key in ("trace", "error"):
+        val = user_payload.get(fallback_key)
+        if isinstance(val, str) and val.strip():
+            return [val]
+    return []
+
+
+def _emit_cli_success(
+    *,
+    repo_root: Path,
+    branch_name: str,
+    task_id: str,
+    workflow: str,
+    gate_label: str,
+    eval_result: EvaluationResult,
+    action: str,
+    outcome: str,
+    reason: str,
+    payload: dict[str, Any],
+    secrets: tuple[str, ...],
+) -> None:
+    """Append telemetry once and emit the CLI evaluate JSON object."""
+    telemetry.append_record(
+        repo_root=repo_root,
+        branch=branch_name,
+        task_id=task_id,
+        workflow=workflow,
+        gate=gate_label,
+        provider=eval_result.provider,
+        model=eval_result.model,
+        tokens_in=eval_result.tokens_in,
+        tokens_out=eval_result.tokens_out,
+        spend_usd=eval_result.spend_usd,
+        latency_ms=eval_result.latency_ms,
+        confidence=eval_result.confidence,
+        outcome=outcome,
+        http_status=eval_result.http_status,
+        secrets=secrets,
+    )
+    _emit_json(
+        {
+            "action": action,
+            "decision-mode": eval_result.decision_mode,
+            "provider": eval_result.provider,
+            "model": eval_result.model,
+            "confidence": eval_result.confidence,
+            "threshold": eval_result.threshold,
+            "degraded": False,
+            "http-status": eval_result.http_status,
+            "error-message": None,
+            "reason": reason,
+            "payload": payload,
+            "tokens-in": eval_result.tokens_in,
+            "tokens-out": eval_result.tokens_out,
+            "spend-usd": eval_result.spend_usd,
+            "latency-ms": eval_result.latency_ms,
+        }
+    )
+
+
+def _handle_phase1_evaluate(
+    *,
+    gate: str,
+    build_gate: str | None,
+    user_payload: dict[str, Any],
+    repo_root: Path,
+    branch_name: str,
+    task_id: str,
+    workflow: str,
+    gate_label: str,
+    resolved_mode: str,
+    resolved_provider: str,
+    threshold: float,
+    allow_zero_reviewer: bool,
+    narrow_only: bool,
+    secrets: tuple[str, ...],
+) -> int:
+    """Dispatch `--gate prune|fitness|triage` through its Phase 1 gate module."""
+    from context.scripts.decisions.gates.fitness import screen_fitness
+    from context.scripts.decisions.gates.prune import prune_context
+    from context.scripts.decisions.gates.triage import triage_failure
+
+    cli_ctx = _CliEvalContext(
+        repo_root=repo_root,
+        branch=branch_name,
+        task_id=task_id,
+        workflow=workflow,
+        build_gate=build_gate,
+        provider_name=resolved_provider,
+    )
+    token = _CLI_EVAL_CONTEXT.set(cli_ctx)
+    try:
+        if gate == "prune":
+            raw_standards = user_payload.get("standards")
+            raw_rules = user_payload.get("rules")
+            raw_skills = user_payload.get("skills")
+            raw_baseline = (
+                user_payload.get("baseline-citations")
+                or user_payload.get("baseline_citations")
+            )
+            raw_budget = user_payload.get("token-budget") or user_payload.get("token_budget") or 2500
+            prune_res = prune_context(
+                task_prompt=str(
+                    user_payload.get("task-prompt")
+                    or user_payload.get("task_prompt")
+                    or user_payload.get("summary")
+                    or ""
+                ),
+                standards=raw_standards if isinstance(raw_standards, list) else (),
+                rules=raw_rules if isinstance(raw_rules, list) else (),
+                skills=raw_skills if isinstance(raw_skills, list) else (),
+                role=str(user_payload.get("role") or "implementer"),
+                baseline_citations=raw_baseline if isinstance(raw_baseline, list) else None,
+                token_budget=int(raw_budget),
+                decision_mode=resolved_mode,
+            )
+            gate_payload: dict[str, Any] = {
+                "verdict": (cli_ctx.last_result.verdict or {}).get("verdict", "pass")
+                if cli_ctx.last_result and cli_ctx.last_result.verdict
+                else "escalate-ide",
+                "standard-citations": prune_res.standard_citations,
+                "selected-rules": prune_res.selected_rules,
+                "selected-skills": prune_res.selected_skills,
+                "overhead-tokens": prune_res.overhead_tokens,
+                "rationale": prune_res.rationale,
+            }
+            override_verdict = None
+        elif gate == "fitness":
+            raw_wf_path = user_payload.get("workflow-path") or user_payload.get("workflow_path")
+            wf_path = (
+                Path(raw_wf_path)
+                if isinstance(raw_wf_path, str) and raw_wf_path.strip()
+                else (repo_root / "context" / "workflows" / "small-task.yaml")
+            )
+            fitness_res = screen_fitness(
+                task_summary=str(
+                    user_payload.get("task-summary")
+                    or user_payload.get("task_summary")
+                    or user_payload.get("summary")
+                    or ""
+                ),
+                metrics=_normalize_fitness_metrics(user_payload),
+                workflow_path=wf_path if wf_path.is_file() else None,
+                decision_mode=resolved_mode,
+            )
+            gate_payload = {
+                "verdict": fitness_res.verdict,
+                "heuristics": fitness_res.heuristics,
+                "rubric-scores": fitness_res.rubric_scores,
+                "recommended-workflow": fitness_res.recommended_workflow,
+                "requires-human-approval": fitness_res.requires_human_approval,
+                "human-approved": fitness_res.human_approved,
+                "lean-away-items": fitness_res.lean_away_items,
+                "rationale": fitness_res.rationale,
+            }
+            override_verdict = fitness_res.verdict.lower()
+        else:
+            max_summary_tokens = int(
+                user_payload.get("max-summary-tokens")
+                or user_payload.get("max_summary_tokens")
+                or 300
+            )
+            triage_res = triage_failure(
+                failure_outputs=_extract_failure_outputs(user_payload),
+                escalation_context=str(
+                    user_payload.get("escalation-context")
+                    or user_payload.get("escalation_context")
+                    or user_payload.get("summary")
+                    or ""
+                ),
+                decision_mode=resolved_mode,
+                max_summary_tokens=max_summary_tokens,
+            )
+            gate_payload = {
+                "verdict": (cli_ctx.last_result.verdict or {}).get("verdict", "forward-to-human")
+                if cli_ctx.last_result and cli_ctx.last_result.verdict
+                else "forward-to-human",
+                "same-root-failure": triage_res.same_root_failure,
+                "escalation-action": triage_res.escalation_action,
+                "root-cause": triage_res.root_cause,
+                "summary": triage_res.summary,
+                "summary-tokens": triage_res.summary_tokens,
+                "rationale": triage_res.rationale,
+            }
+            override_verdict = None
+    finally:
+        _CLI_EVAL_CONTEXT.reset(token)
+
+    eval_res = cli_ctx.last_result
+    if eval_res is None:
+        raise RuntimeError(f"Phase 1 gate {gate!r} did not invoke shared evaluation path")
+
+    if eval_res.degraded:
+        _record_and_emit_degraded(
+            repo_root=repo_root,
+            branch_name=branch_name,
+            task_id=task_id,
+            workflow=workflow,
+            gate_label=gate_label,
+            resolved_mode=eval_res.decision_mode,
+            provider_name=eval_res.provider,
+            model_slug=eval_res.model,
+            threshold=eval_res.threshold,
+            latency_ms=eval_res.latency_ms,
+            http_status=eval_res.http_status,
+            fault_code=eval_res.fault_code or "transport-error",
+            error_message=eval_res.error_message or "Unknown decision fault",
+            secrets=secrets,
+            payload=gate_payload,
+        )
+        return 0
+
+    if override_verdict is not None:
+        mapped_verdict = dict(eval_res.verdict or {})
+        mapped_verdict["verdict"] = override_verdict
+        action, outcome, reason = _map_verdict_to_action(
+            gate=gate,
+            build_gate=build_gate,
+            verdict=mapped_verdict,
+            confidence=eval_res.confidence if eval_res.confidence is not None else 0.0,
+            threshold=threshold,
+            allow_zero_reviewer=allow_zero_reviewer,
+            narrow_only=narrow_only,
+        )
+    else:
+        action, outcome, reason = eval_res.action, eval_res.outcome, eval_res.reason
+
+    _emit_cli_success(
+        repo_root=repo_root,
+        branch_name=branch_name,
+        task_id=task_id,
+        workflow=workflow,
+        gate_label=gate_label,
+        eval_result=eval_res,
+        action=action,
+        outcome=outcome,
+        reason=reason,
+        payload=gate_payload,
+        secrets=secrets,
+    )
+    return 0
 
 
 def _handle_evaluate(args: argparse.Namespace) -> int:
@@ -422,110 +1010,67 @@ def _handle_evaluate(args: argparse.Namespace) -> int:
     workflow = args.workflow or str(user_payload.get("workflow") or "build")
     gate_label = args.build_gate or args.gate
 
-    try:
-        rubric = _load_gate_rubric(args.gate, repo_root)
-        provider_instance = get_provider(resolved.provider, models_path=models_path)
-    except (ProviderFaultError, ValueError, KeyError) as exc:
-        fault_code = exc.fault_code if isinstance(exc, ProviderFaultError) else "configuration-error"
-        http_status = exc.http_status if isinstance(exc, ProviderFaultError) else None
-        _record_and_emit_degraded(
+    if args.gate in _PHASE1_GATES:
+        return _handle_phase1_evaluate(
+            gate=args.gate,
+            build_gate=args.build_gate,
+            user_payload=user_payload,
             repo_root=repo_root,
             branch_name=branch_name,
             task_id=task_id,
             workflow=workflow,
             gate_label=gate_label,
             resolved_mode=resolved.decision_mode,
-            provider_name=resolved.provider,
-            model_slug=model_slug,
+            resolved_provider=resolved.provider,
             threshold=threshold,
-            latency_ms=0,
-            http_status=http_status,
-            fault_code=fault_code,
-            error_message=str(exc),
+            allow_zero_reviewer=allow_zero_reviewer,
+            narrow_only=narrow_only,
             secrets=secrets,
         )
-        return 0
 
-    request = DecisionRequest(
-        rubric_id=rubric.id,
-        system_prompt=rubric.system_prompt,
-        user_payload=user_payload,
-        response_schema=rubric.required_output_fields,
-        max_tokens=rubric.max_output_tokens,
-    )
-    max_attempts = max(1, int(cfg.get("retry-max-attempts", 3)))
-    response, fault, elapsed_ms = _invoke_with_retry(
-        provider=provider_instance,
-        request=request,
-        max_attempts=max_attempts,
-        secrets=secrets,
-    )
-
-    if fault is not None or response is None:
-        fault_obj = fault or ProviderFaultError("Unknown decision fault", fault_code="transport-error")
-        _record_and_emit_degraded(
-            repo_root=repo_root,
-            branch_name=branch_name,
-            task_id=task_id,
-            workflow=workflow,
-            gate_label=gate_label,
-            resolved_mode=resolved.decision_mode,
-            provider_name=resolved.provider,
-            model_slug=model_slug,
-            threshold=threshold,
-            latency_ms=elapsed_ms,
-            http_status=fault_obj.http_status,
-            fault_code=fault_obj.fault_code,
-            error_message=str(fault_obj),
-            secrets=secrets,
-        )
-        return 0
-
-    action, outcome, reason = _map_verdict_to_action(
+    eval_res = evaluate(
         gate=args.gate,
         build_gate=args.build_gate,
-        verdict=response.verdict,
-        confidence=response.confidence,
-        threshold=threshold,
-        allow_zero_reviewer=allow_zero_reviewer,
-        narrow_only=narrow_only,
-    )
-    latency_ms = response.latency_ms if response.latency_ms > 0 else elapsed_ms
-    telemetry.append_record(
-        repo_root=repo_root,
-        branch=branch_name,
+        user_payload=user_payload,
+        decision_mode=resolved.decision_mode,
+        provider_name=resolved.provider,
         task_id=task_id,
         workflow=workflow,
-        gate=gate_label,
-        provider=response.provider,
-        model=response.model,
-        tokens_in=response.tokens_in,
-        tokens_out=response.tokens_out,
-        spend_usd=response.spend_usd,
-        latency_ms=latency_ms,
-        confidence=response.confidence,
-        outcome=outcome,
-        http_status=response.http_status,
-        secrets=secrets,
+        branch=branch_name,
+        repo_root=repo_root,
+        record_telemetry=False,
     )
-    _emit_json(
-        {
-            "action": action,
-            "decision-mode": resolved.decision_mode,
-            "provider": response.provider,
-            "model": response.model,
-            "confidence": response.confidence,
-            "threshold": threshold,
-            "degraded": False,
-            "http-status": response.http_status,
-            "error-message": None,
-            "reason": reason,
-            "payload": response.verdict,
-            "tokens-in": response.tokens_in,
-            "tokens-out": response.tokens_out,
-            "spend-usd": response.spend_usd,
-            "latency-ms": latency_ms,
-        }
+    if eval_res.degraded:
+        _record_and_emit_degraded(
+            repo_root=repo_root,
+            branch_name=branch_name,
+            task_id=task_id,
+            workflow=workflow,
+            gate_label=gate_label,
+            resolved_mode=eval_res.decision_mode,
+            provider_name=eval_res.provider,
+            model_slug=eval_res.model,
+            threshold=eval_res.threshold,
+            latency_ms=eval_res.latency_ms,
+            http_status=eval_res.http_status,
+            fault_code=eval_res.fault_code or "transport-error",
+            error_message=eval_res.error_message or "Unknown decision fault",
+            secrets=secrets,
+        )
+        return 0
+
+    _emit_cli_success(
+        repo_root=repo_root,
+        branch_name=branch_name,
+        task_id=task_id,
+        workflow=workflow,
+        gate_label=gate_label,
+        eval_result=eval_res,
+        action=eval_res.action,
+        outcome=eval_res.outcome,
+        reason=eval_res.reason,
+        payload=eval_res.verdict or {},
+        secrets=secrets,
     )
     return 0
 

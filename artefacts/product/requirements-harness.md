@@ -22,7 +22,7 @@ The Agentic Orchestration Harness coordinates fifteen specialised AI agents acro
 | System | Mechanism | Token Budget | Architectural Role |
 | :--- | :--- | :--- | :--- |
 | **System-Zero (`Sys0`): Deterministic Scripts** | Python AST, regex, schema, path validators, and test suites (`context/scripts/validators/`) | `0` tokens | Asserts structural invariants and tests those assertions deterministically at pre-commit and CI time. |
-| **System-One (`Sys1`): Decision Engine** | Official-SDK decision adapter (`decide.py`) + 1:1 co-located gate scripts and `kebab-case` rubrics (TypeSafe Jev via OpenRouter, direct TypeSafe API, local open-weights, or `noop`) | `< 1,000` tokens | Prunes the context space: selects relevant context slices, pre-scores fitness rubrics, triages failure loops off-context, narrows review panels when calibrated confidence meets threshold, and screens semantic guardrails. |
+| **System-One (`Sys1`): Decision Engine** | Official-SDK decision adapter (`decide.py`) + 1:1 co-located gate scripts and `kebab-case` rubrics (TypeSafe Jev via OpenRouter, direct TypeSafe API, local open-weights, or `noop`) | `<= 1,000` input tokens (`max-output-tokens: 1000` headroom) | Prunes the context space: selects relevant context slices, pre-scores fitness rubrics, triages failure loops off-context, narrows review panels when calibrated confidence meets threshold, and screens semantic guardrails. |
 | **System-Two (`Sys2`): Generative Agents** | Specialist IDE and CLI models (`small`, `medium`, `large`, `thinking` classes) | `80k` to `1M` tokens | Performs generative problem-solving: authors production code, tests, architecture specs, and executes ambiguous, protected-surface, or escalated quality reviews. |
 
 ---
@@ -200,7 +200,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | NFR-001 | Performance | End-to-end latency of a healthy `Sys1` decision call (including SDK adapter overhead and JSONL append) | `< 1,500ms` p95 |
 | NFR-002 | Resilience | Transient retry policy on `HTTP 429` / `5xx` faults and immediate diagnostic surfacing on hard `HTTP 401` / `402` faults | Bounded exponential backoff on transient faults; verbatim provider error surfaced immediately on `401`/`402`; repeated failure logged in `HANDOFF.md` and escalated |
-| NFR-003 | Token Efficiency | Input + output token budget per individual `Sys1` invocation | `<= 1,000` tokens (default cap per `context/models.yaml`) |
+| NFR-003 | Token Efficiency | Input payload budget and output headroom per individual `Sys1` invocation | `<= 1,000` input tokens (`max-input-tokens: 700` on Phase 1 rubrics) with `max-output-tokens: 1000` headroom for routed reasoning models (`typesafe/jev-router`, per `context/models.yaml`) |
 | NFR-004 | Reliability | Quality gate and check integrity when external `Sys1` provider errors or `decision-mode=off` is active | `0` silent error swallows and `0` auto-approved `gate: true` transitions |
 | NFR-005 | Security | Secret exposure in `decision-log.jsonl`, `HANDOFF.md`, stdout, or `Agent-Session:` git trailers | `0` leaked credential characters |
 | NFR-006 | Portability | Vendor-specific hardcoding inside `context/workflows/*.yaml` and `context/agents/*.md` | `0` hardcoded vendor URLs or API keys |

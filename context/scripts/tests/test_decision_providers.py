@@ -761,3 +761,213 @@ def test_typesafe_provider_should_map_hard_and_transient_faults(
 
     assert exc_info.value.transient is expected_transient
     assert exc_info.value.http_status == status_code
+
+
+# ---------------------------------------------------------------------------
+# base.py & openrouter.py edge branches
+# ---------------------------------------------------------------------------
+
+
+def test_map_sdk_error_should_classify_http_400_openai_httpx_and_rethrow_unknown() -> None:
+    # Given SDK, httpx, and non-SDK exceptions containing a secret
+    import openai
+
+    from context.scripts.decisions.providers.base import map_sdk_error
+
+    secret = "sk-or-secret-xyz"
+    err_400 = _make_openai_status_error(400, f"Bad request {secret}")
+    generic_openai = openai.OpenAIError(f"Generic SDK failure {secret}")
+    httpx_timeout = httpx.ReadTimeout(f"Read timeout {secret}")
+    httpx_http = httpx.ConnectError(f"Connect failed {secret}")
+
+    # When mapping each error through map_sdk_error
+    fault_400 = map_sdk_error(err_400, secrets=(secret,))
+    fault_openai = map_sdk_error(generic_openai, secrets=(secret,))
+    fault_timeout = map_sdk_error(httpx_timeout, secrets=(secret,))
+    fault_http = map_sdk_error(httpx_http, secrets=(secret,))
+
+    # Then fault codes, transient flags, and secret redaction hold
+    assert fault_400.fault_code == "http-error"
+    assert fault_400.transient is False
+    assert secret not in str(fault_400)
+
+    assert fault_openai.fault_code == "transport-error"
+    assert fault_openai.transient is False
+    assert secret not in str(fault_openai)
+
+    assert fault_timeout.fault_code == "timeout"
+    assert fault_timeout.transient is True
+    assert secret not in str(fault_timeout)
+
+    assert fault_http.fault_code == "connection-error"
+    assert fault_http.transient is True
+    assert secret not in str(fault_http)
+
+    # And unrecognized non-SDK exceptions are re-raised unchanged
+    with pytest.raises(RuntimeError, match="unexpected internal failure"):
+        map_sdk_error(RuntimeError("unexpected internal failure"))
+
+
+def test_validate_decision_payload_should_reject_empty_non_object_and_invalid_confidence() -> None:
+    # Given requests with standard and relaxed schemas to exercise confidence guards
+    from context.scripts.decisions.providers.base import (
+        ProviderFaultError,
+        validate_decision_payload,
+    )
+
+    req_std = _make_request()
+    req_no_conf_rule = _make_request(response_schema={"verdict": ["pass"]})
+    req_wide_conf = _make_request(
+        response_schema={"verdict": ["pass"], "confidence": "float(0.0..2.0)"}
+    )
+
+    # When validating empty content, JSON array, boolean confidence, and out-of-range confidence
+    # Then each raises non-transient ProviderFaultError(fault_code="invalid-schema")
+    for bad_raw in ("", "   ", None, '["not", "an", "object"]'):
+        with pytest.raises(ProviderFaultError) as exc_info:
+            validate_decision_payload(req_std, bad_raw)
+        assert exc_info.value.fault_code == "invalid-schema"
+        assert exc_info.value.transient is False
+
+    with pytest.raises(ProviderFaultError, match="must be float") as bool_exc:
+        validate_decision_payload(req_no_conf_rule, '{"verdict": "pass", "confidence": true}')
+    assert bool_exc.value.fault_code == "invalid-schema"
+
+    with pytest.raises(ProviderFaultError, match="outside") as range_exc:
+        validate_decision_payload(req_wide_conf, '{"verdict": "pass", "confidence": 1.5}')
+    assert range_exc.value.fault_code == "invalid-schema"
+
+
+def test_invoke_openai_compatible_should_passthrough_provider_fault_and_reject_empty_choices() -> None:
+    # Given a client raising ProviderFaultError directly and another returning empty choices
+    from context.scripts.decisions.providers.base import (
+        ProviderFaultError,
+        invoke_openai_compatible,
+    )
+
+    class _FaultClient:  # io-boundary
+        def __init__(self, **kwargs: Any) -> None:
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=self._raise_fault,
+                )
+            )
+
+        def _raise_fault(self, **kwargs: Any) -> Any:
+            raise ProviderFaultError("Direct fault", http_status=402, fault_code="billing-error")
+
+    class _EmptyChoicesClient:  # io-boundary
+        def __init__(self, **kwargs: Any) -> None:
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(
+                    create=lambda **kw: SimpleNamespace(choices=[]),
+                )
+            )
+
+    # When invoke_openai_compatible runs against both fake clients
+    # Then ProviderFaultError propagates untouched and empty choices raise invalid-schema
+    with pytest.raises(ProviderFaultError) as fault_exc:
+        invoke_openai_compatible(
+            provider_name="openrouter",
+            client_cls=_FaultClient,
+            base_url="https://example.invalid/v1",
+            api_key="key",
+            model_slug="m",
+            request=_make_request(),
+        )
+    assert fault_exc.value.http_status == 402
+
+    with pytest.raises(ProviderFaultError, match="no completion choices") as empty_exc:
+        invoke_openai_compatible(
+            provider_name="openrouter",
+            client_cls=_EmptyChoicesClient,
+            base_url="https://example.invalid/v1",
+            api_key="key",
+            model_slug="m",
+            request=_make_request(),
+        )
+    assert empty_exc.value.fault_code == "invalid-schema"
+
+
+def test_http_error_extraction_preflight_non_json_and_get_provider_with_models_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    # Given non-JSON and top-level-message HTTP error responses and a custom models.yaml
+    import shutil
+    from pathlib import Path
+
+    from context.scripts.decisions.providers.base import (
+        PreflightResult,
+        extract_http_error_message,
+        get_provider,
+        http_get_preflight,
+    )
+
+    secret = "sk-secret-abc"
+    req = httpx.Request("GET", "https://example.invalid/auth")
+    resp_text = httpx.Response(502, text=f"Bad Gateway {secret}", request=req)
+    resp_msg = httpx.Response(400, json={"message": f"Top-level failure {secret}"}, request=req)
+
+    # When extracting redacted error messages
+    msg_text = extract_http_error_message(resp_text, secrets=(secret,))
+    msg_json = extract_http_error_message(resp_msg, secrets=(secret,))
+
+    # Then both formats are extracted and redacted
+    assert "Bad Gateway" in msg_text
+    assert secret not in msg_text
+    assert "Top-level failure" in msg_json
+    assert secret not in msg_json
+
+    # When http_get_preflight receives HTTP 200 with non-JSON text and an on_success callback
+    _patch_httpx(monkeypatch, status_code=200, text_body="plain text ok")
+    seen_bodies: list[Any] = []
+    preflight_res = http_get_preflight(
+        "https://example.invalid/health",
+        on_success=lambda body: (seen_bodies.append(body) or PreflightResult(ok=True, http_status=200, message="ok")),
+    )
+    assert preflight_res.ok is True
+    assert seen_bodies == [None]
+
+    # When get_provider is called with an explicit models_path
+    models_copy = Path(tmp_path) / "models.yaml"
+    repo_models = Path(__file__).resolve().parents[3] / "context" / "models.yaml"
+    shutil.copy2(repo_models, models_copy)
+    provider = get_provider("openrouter", models_path=models_copy)
+    assert provider.name == "openrouter"
+    assert getattr(provider, "_models_path") == models_copy
+
+
+@pytest.mark.parametrize(
+    ("text_body", "json_body", "expected_ok"),
+    [
+        ("non-json-body", None, True),
+        (None, {"data": "not-a-dict"}, True),
+        (None, {"data": {"limit": 10.0, "usage": 10.0}}, False),
+        (None, {"data": {"limit": 10.0, "usage": 2.5}}, True),
+        (None, {"data": {}}, True),
+    ],
+)
+def test_openrouter_preflight_should_handle_limit_usage_fallback_and_non_dict_bodies(
+    monkeypatch: pytest.MonkeyPatch,
+    text_body: str | None,
+    json_body: dict[str, Any] | None,
+    expected_ok: bool,
+) -> None:
+    # Given OPENROUTER_API_KEY and /auth/key returning varied balance/body shapes
+    from context.scripts.decisions.providers.openrouter import OpenRouterProvider
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key-123456")
+    _patch_httpx(
+        monkeypatch,
+        status_code=200,
+        json_body=json_body,
+        text_body=text_body or "",
+    )
+    provider = OpenRouterProvider()
+
+    # When preflight evaluates the /auth/key payload
+    result = provider.preflight()
+
+    # Then limit-minus-usage zero credits fails preflight while other shapes pass safely
+    assert result.ok is expected_ok

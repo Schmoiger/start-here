@@ -1023,3 +1023,283 @@ def test_cli_subprocess_should_emit_valid_json_for_status_and_off_evaluate(
     assert eval_json["tokens-in"] == 0
     assert eval_json["spend-usd"] == 0.0
     assert not (tmp_repo / ".git" / ".decision-circuit.json").exists()
+
+
+# ---------------------------------------------------------------------------
+# 5. decide.py — Edge paths, Phase 1 degradation, preflight errors, parser
+# ---------------------------------------------------------------------------
+
+
+def test_decide_helpers_should_cover_repo_root_fallback_secrets_and_verdict_mapping(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a plain directory without .git in any ancestor
+    from context.scripts.decisions import decide
+
+    plain_dir = tmp_path / "plain_workspace"
+    plain_dir.mkdir(parents=True)
+    monkeypatch.chdir(plain_dir)
+
+    # When resolving repo root, model slug fallback, secrets, failure outputs, and extra verdicts
+    # Then each helper handles missing/non-standard shapes gracefully
+    assert decide._resolve_repo_root() == plain_dir.resolve()
+    assert decide._provider_model_slug("unknown-provider", None) == "unknown-provider"
+
+    monkeypatch.setenv("CUSTOM_TEST_KEY", "secret-val-123")
+    secrets = decide._collect_secrets(
+        {"providers": {"malformed": "not-a-dict", "custom": {"api-key-env": "CUSTOM_TEST_KEY"}}}
+    )
+    assert secrets == ("secret-val-123",)
+
+    assert decide._extract_failure_outputs({"failure-outputs": "ValueError: single string"}) == [
+        "ValueError: single string"
+    ]
+    assert decide._extract_failure_outputs({"unrelated": 1}) == []
+
+    assert decide._map_verdict_to_action(
+        gate="prune",
+        build_gate=None,
+        verdict={"verdict": "advisory-warn"},
+        confidence=0.95,
+        threshold=0.85,
+        allow_zero_reviewer=False,
+        narrow_only=False,
+    ) == ("advisory-warn", "pass", "advisory-warning")
+
+    assert decide._map_verdict_to_action(
+        gate="prune",
+        build_gate=None,
+        verdict={"verdict": "short-circuit"},
+        confidence=0.95,
+        threshold=0.85,
+        allow_zero_reviewer=False,
+        narrow_only=False,
+    ) == ("short-circuit", "short-circuit", "confidence-met")
+
+
+def test_evaluate_direct_should_handle_protected_string_path_unknown_provider_and_unexpected_exception(
+    tmp_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a secret in environment and direct Python decide.evaluate calls
+    from context.scripts.decisions import decide
+
+    secret = "sk-or-direct-secret-777"
+    monkeypatch.setenv("OPENROUTER_API_KEY", secret)
+    high_conf_provider = FakeProvider(outcomes=[_make_response(confidence=0.99)])
+
+    # When user_payload specifies a single string "file" touching a protected path
+    protected_res = decide.evaluate(
+        gate="review-gate",
+        user_payload={"file": "db/migrations/002_alter.sql"},
+        decision_mode="system-one",
+        provider=high_conf_provider,
+        repo_root=tmp_repo,
+    )
+
+    # Then protected-path guard escalates without invoking the provider
+    assert protected_res.action == "escalate-ide"
+    assert protected_res.reason == "protected-path"
+    assert protected_res.degraded is False
+    assert high_conf_provider.calls == 0
+
+    # When evaluate is called with an unknown provider name
+    bad_provider_res = decide.evaluate(
+        gate="review-gate",
+        user_payload={"files": ["README.md"]},
+        decision_mode="system-one",
+        provider_name="nonexistent-provider",
+        repo_root=tmp_repo,
+    )
+
+    # Then configuration-error degrades safely and logs degraded telemetry
+    assert bad_provider_res.degraded is True
+    assert bad_provider_res.outcome == "degraded"
+    assert bad_provider_res.fault_code == "configuration-error"
+
+    # When a provider raises an unexpected non-ProviderFaultError containing a secret
+    crashing_provider = FakeProvider(outcomes=[RuntimeError(f"Socket crashed with {secret}")])
+    crash_res = decide.evaluate(
+        gate="review-gate",
+        user_payload={"files": ["README.md"]},
+        decision_mode="system-one",
+        provider=crashing_provider,
+        repo_root=tmp_repo,
+    )
+
+    # Then evaluate degrades immediately with zero retries and redacts the secret
+    assert crash_res.degraded is True
+    assert crash_res.fault_code == "transport-error"
+    assert crash_res.error_message is not None
+    assert secret not in crash_res.error_message
+    assert crashing_provider.calls == 1
+
+
+def test_cli_evaluate_should_return_exit_2_on_malformed_non_object_or_unreadable_input(
+    tmp_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given malformed JSON, non-object JSON array, and an unreadable input file
+    from context.scripts.decisions import decide
+
+    bad_json = tmp_repo / "bad.json"
+    bad_json.write_text("{not-json", encoding="utf-8")
+
+    array_json = tmp_repo / "array.json"
+    array_json.write_text("[1, 2, 3]", encoding="utf-8")
+
+    unreadable_json = tmp_repo / "unreadable.json"
+    unreadable_json.write_text('{"ok": true}', encoding="utf-8")
+
+    # When running decide.main evaluate on malformed and array JSON
+    rc_bad = decide.main(["evaluate", "--gate", "review-gate", "--input", str(bad_json)])
+    err_bad = capsys.readouterr().err
+    rc_arr = decide.main(["evaluate", "--gate", "review-gate", "--input", str(array_json)])
+    err_arr = capsys.readouterr().err
+
+    orig_read_text = Path.read_text
+
+    def _raise_oserror(self: Path, *args: Any, **kwargs: Any) -> str:  # io-boundary
+        if self == unreadable_json:
+            raise OSError("Permission denied")
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _raise_oserror)  # io-boundary
+    rc_err = decide.main(["evaluate", "--gate", "review-gate", "--input", str(unreadable_json)])
+    err_read = capsys.readouterr().err
+
+    # Then all three exit 2 with descriptive diagnostics on stderr
+    assert rc_bad == 2
+    assert "Invalid JSON" in err_bad
+    assert rc_arr == 2
+    assert "JSON object" in err_arr
+    assert rc_err == 2
+    assert "Failed to read input file" in err_read
+
+
+def test_cli_evaluate_phase1_gates_should_degrade_safely_and_handle_triage_string_failures(
+    tmp_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given a Phase 1 CLI call whose provider raises a hard HTTP 402 fault
+    from context.scripts.decisions import decide
+
+    payload_path = _write_payload(
+        tmp_repo,
+        {
+            "task-id": "TRI-STR",
+            "failure-outputs": "Traceback:\n  line 1\nRuntimeError: single string trace",
+            "summary": "Triage single-string trace.",
+        },
+    )
+    failing_provider = FakeProvider(
+        outcomes=[
+            _make_fault(
+                "Insufficient credits on OpenRouter account",
+                http_status=402,
+                fault_code="billing-error",
+                transient=False,
+            )
+        ]
+    )
+    monkeypatch.setattr(decide, "get_provider", lambda *_args, **_kwargs: failing_provider)  # io-boundary
+
+    # When decide.py evaluate runs --gate triage
+    rc = decide.main(
+        [
+            "evaluate",
+            "--gate",
+            "triage",
+            "--input",
+            str(payload_path),
+            "--decision-mode",
+            "system-one",
+            "--provider",
+            "openrouter",
+        ]
+    )
+
+    # Then CLI emits degraded escalate-ide JSON with gate payload, logs degraded telemetry, and exits 0
+    captured = capsys.readouterr()
+    assert rc == 0
+    out = json.loads(captured.out)
+    assert out["action"] == "escalate-ide"
+    assert out["degraded"] is True
+    assert out["http-status"] == 402
+    assert out["payload"]["escalation-action"] == "forward_to_human"
+
+    rec = json.loads(
+        (tmp_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl").read_text().strip()
+    )
+    assert rec["outcome"] == "degraded"
+    assert rec["gate"] == "triage"
+
+
+def test_cli_preflight_should_accept_preflight_result_and_handle_provider_exceptions(
+    tmp_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given a provider returning PreflightResult directly and another raising an exception with a secret
+    from context.scripts.decisions import decide
+    from context.scripts.decisions.providers.base import PreflightResult
+
+    class _ObjPreflightProvider:  # io-boundary
+        name = "openrouter"
+
+        def preflight(self, timeout_seconds: float = 5.0) -> PreflightResult:
+            return PreflightResult(ok=True, http_status=200, message="Ready via PreflightResult")
+
+    monkeypatch.setattr(
+        decide, "get_provider", lambda *_args, **_kwargs: _ObjPreflightProvider()  # io-boundary
+    )
+    rc_ok = decide.main(["preflight", "--provider", "openrouter"])
+    out_ok = json.loads(capsys.readouterr().out)
+    assert rc_ok == 0
+    assert out_ok["ready"] is True
+    assert out_ok["message"] == "Ready via PreflightResult"
+
+    secret = "sk-or-preflight-crash-secret"
+    monkeypatch.setenv("OPENROUTER_API_KEY", secret)
+
+    def _crash_provider(*_args: Any, **_kwargs: Any) -> Any:  # io-boundary
+        raise RuntimeError(f"Connection boom with {secret}")
+
+    monkeypatch.setattr(decide, "get_provider", _crash_provider)  # io-boundary
+
+    # When preflight runs without and with --offline-ok
+    rc_fail = decide.main(["preflight", "--provider", "openrouter"])
+    cap_fail = capsys.readouterr()
+    out_fail = json.loads(cap_fail.out)
+
+    rc_offline_ok = decide.main(["preflight", "--provider", "openrouter", "--offline-ok"])
+    cap_offline = capsys.readouterr()
+    out_offline = json.loads(cap_offline.out)
+
+    # Then exception path redacts secret, returns 1 normally, and returns 0 with --offline-ok
+    assert rc_fail == 1
+    assert out_fail["ready"] is False
+    assert secret not in cap_fail.out
+    assert secret not in cap_fail.err
+    assert rc_offline_ok == 0
+    assert out_offline["ready"] is False
+
+
+def test_cli_main_should_return_exit_codes_for_help_and_invalid_subcommand(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given CLI help and invalid subcommand invocations
+    from context.scripts.decisions import decide
+
+    # When calling decide.main
+    rc_help = decide.main(["--help"])
+    _ = capsys.readouterr()
+    rc_bad = decide.main(["nonexistent-subcommand"])
+    _ = capsys.readouterr()
+
+    # Then SystemExit codes map cleanly to integer exit statuses
+    assert rc_help == 0
+    assert rc_bad == 2

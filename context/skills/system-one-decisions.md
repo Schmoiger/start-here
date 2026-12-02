@@ -56,7 +56,7 @@ Invoke the decision engine via `uv run python context/scripts/decisions/decide.p
   "action": "short-circuit | narrow | pass | block | escalate-ide | advisory-warn",
   "decision-mode": "system-one | off",
   "provider": "openrouter | typesafe | local | noop",
-  "model": "typesafe/jev-latest",
+  "model": "typesafe/jev-router",
   "confidence": 0.94,
   "threshold": 0.90,
   "degraded": false,

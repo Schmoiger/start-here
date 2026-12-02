@@ -10,13 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from context.scripts.decisions.mode import resolve_mode
-from context.scripts.decisions.providers.base import (
-    DecisionProvider,
-    DecisionRequest,
-    ProviderFaultError,
-    get_provider,
-)
+from context.scripts.decisions.providers.base import DecisionProvider
 from context.scripts.decisions.rubric_loader import Rubric, load_rubric
 
 MAX_SYS1_INPUT_TOKENS = 1000
@@ -136,72 +130,31 @@ def invoke_gate_rubric(
     user_payload: dict[str, Any],
     provider: DecisionProvider | None = None,
     decision_mode: str | None = None,
+    task_id: str | None = None,
+    workflow: str | None = None,
+    branch: str | None = None,
+    repo_root: Path | None = None,
 ) -> GateCallOutcome:
-    """Resolve mode/provider and execute one bounded System-One rubric call."""
-    active_provider = provider
-    if decision_mode is not None:
-        normalized_mode = decision_mode.strip().lower()
-    elif active_provider is not None:
-        normalized_mode = "system-one"
-    else:
-        resolved = resolve_mode()
-        normalized_mode = resolved.decision_mode
-        if normalized_mode == "system-one":
-            try:
-                active_provider = get_provider(resolved.provider)
-            except (ProviderFaultError, ValueError, KeyError) as exc:
-                return GateCallOutcome(
-                    degraded=True,
-                    mode="system-one",
-                    verdict=None,
-                    confidence=None,
-                    error_message=str(exc),
-                )
+    """Resolve mode/provider and execute one bounded System-One rubric call via `decide.evaluate`."""
+    from context.scripts.decisions import decide
 
-    if normalized_mode == "off":
-        return GateCallOutcome(
-            degraded=False,
-            mode="off",
-            verdict=None,
-            confidence=None,
-        )
-
-    if active_provider is None:
-        resolved = resolve_mode(decision_mode="system-one")
-        try:
-            active_provider = get_provider(resolved.provider)
-        except (ProviderFaultError, ValueError, KeyError) as exc:
-            return GateCallOutcome(
-                degraded=True,
-                mode="system-one",
-                verdict=None,
-                confidence=None,
-                error_message=str(exc),
-            )
-
-    request = DecisionRequest(
-        rubric_id=rubric.id,
-        system_prompt=rubric.system_prompt,
+    result = decide.evaluate(
+        gate=rubric.gate,
+        rubric=rubric,
         user_payload=user_payload,
-        response_schema=rubric.required_output_fields,
-        max_tokens=rubric.max_output_tokens,
+        decision_mode=decision_mode,
+        provider=provider,
+        task_id=task_id,
+        workflow=workflow,
+        branch=branch,
+        repo_root=repo_root,
     )
-    try:
-        response = active_provider.invoke(request)
-    except Exception as exc:
-        return GateCallOutcome(
-            degraded=True,
-            mode="system-one",
-            verdict=None,
-            confidence=None,
-            error_message=str(exc),
-        )
-
     return GateCallOutcome(
-        degraded=False,
-        mode="system-one",
-        verdict=dict(response.verdict),
-        confidence=float(response.confidence),
+        degraded=result.degraded,
+        mode=result.decision_mode,
+        verdict=result.verdict,
+        confidence=result.confidence,
+        error_message=result.error_message,
     )
 
 
