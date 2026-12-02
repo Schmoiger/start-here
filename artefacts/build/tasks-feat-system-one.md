@@ -85,9 +85,9 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 | ID | Priority | Status | Blocked By | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| SYS1-018 | medium | pending | SYS1-017 | Implement Phase 2 `gates/review_gate.py` + `gates/review-gate-rubric.yaml` for calibrated `build.yaml` gate pre-screening and `Sys0` protected-path escalation |
-| SYS1-019 | medium | pending | SYS1-017 | Implement Phase 2 `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` for `derive-spec.yaml` drift and confidence pre-classification |
-| SYS1-020 | medium | pending | SYS1-018, SYS1-019 | Wire Phase 2 gate pre-screening and `derive-spec` pre-classification into `system-one-decisions.md` and `orchestrator.md` |
+| SYS1-018 | medium | completed | SYS1-017 | Implement Phase 2 `gates/review_gate.py` + `gates/review-gate-rubric.yaml` for calibrated `build.yaml` gate pre-screening and `Sys0` protected-path escalation |
+| SYS1-019 | medium | completed | SYS1-017 | Implement Phase 2 `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` for `derive-spec.yaml` drift and confidence pre-classification |
+| SYS1-020 | medium | completed | SYS1-018, SYS1-019 | Wire Phase 2 gate pre-screening and `derive-spec` pre-classification into `system-one-decisions.md` and `orchestrator.md` |
 | SYS1-021 | low | pending | SYS1-020 | Implement Phase 3 `gates/compliance.py` + `gates/compliance-rubric.yaml` for `bugfix`, Detroit-school test, commit, and anti-slop checks |
 | SYS1-022 | low | pending | SYS1-021 | Implement Phase 3 `gates/safety.py` + `gates/safety-rubric.yaml` with offline `advisory-warn` fallback and pre-gate skill wiring |
 
@@ -253,21 +253,21 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 
 ---
 
-### Sprint 5: Post-MVP Phase 2 Review Gate Pre-Screening & `derive-spec` Drift (Deferred Pending Approval)
+### Sprint 5: Post-MVP Phase 2 Review Gate Pre-Screening & `derive-spec` Drift
 
-#### - [ ] S5-1. `build.yaml` Review Gate Pre-Screener (`SYS1-018`)
+#### - [x] S5-1. `build.yaml` Review Gate Pre-Screener (`SYS1-018`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_gates_p2.py` for `0.90` / `0.85` thresholds, `narrow-only` on `final-holistic-review`, and `Sys0` `protected-paths` escalation
-- [ ] GREEN: `@python-coder` implements `context/scripts/decisions/gates/review_gate.py` and `context/scripts/decisions/gates/review-gate-rubric.yaml`
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_gates_p2.py` for `0.90` / `0.85` thresholds, `narrow-only` on `final-holistic-review`, and `Sys0` `protected-paths` escalation
+- [x] GREEN: `@python-coder` implements `context/scripts/decisions/gates/review_gate.py` and `context/scripts/decisions/gates/review-gate-rubric.yaml` (28 passed, 98% coverage)
 
-#### - [ ] S5-2. `derive-spec.yaml` Drift & Confidence Pre-Classifier (`SYS1-019`)
+#### - [x] S5-2. `derive-spec.yaml` Drift & Confidence Pre-Classifier (`SYS1-019`)
 
-- [ ] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_derive.py` for `repo-index.json` drift ranking and confidence bands (`Verified`, `Needs Confirmation`, `Assumed`)
-- [ ] GREEN: `@python-coder` implements `context/scripts/decisions/gates/derive_drift.py` and `context/scripts/decisions/gates/derive-drift-rubric.yaml`
+- [x] RED: `@functional-tester` writes failing tests in `context/scripts/tests/test_decision_derive.py` for `repo-index.json` drift ranking and confidence bands (`Verified`, `Needs Confirmation`, `Assumed`)
+- [x] GREEN: `@python-coder` implements `context/scripts/decisions/gates/derive_drift.py` and `context/scripts/decisions/gates/derive-drift-rubric.yaml` (17 passed, 100% coverage)
 
-#### - [ ] S5-3. Phase 2 Orchestrator & Skill Wiring (`SYS1-020`)
+#### - [x] S5-3. Phase 2 Orchestrator & Skill Wiring (`SYS1-020`)
 
-- [ ] `@harness-analyst` updates `context/skills/system-one-decisions.md` and `context/agents/orchestrator.md`, regenerates adapters, and verifies `adapter_drift.py`
+- [x] `@harness-analyst` updates `context/skills/system-one-decisions.md` and `context/agents/orchestrator.md`, regenerates adapters (`32 updated`), and verifies `adapter_drift.py` and `agent_definitions.py`
 
 ---
 

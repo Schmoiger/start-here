@@ -166,7 +166,7 @@ Validate each report against the workflow YAML `validation:` block — never at 
 Commit messages are according to the template `context/templates/commit-message-template.md`. Sub-agents should provide a commit message file file for you to commit on their behalf. Commit sequentially to avoid collisions: format → stage → commit → push one at a time, `Agent-Session` and `Co-Authored-By` trailers verified (mechanics: §3 Output Generation).
 
 #### Apply the Quality Gate
-`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates.
+`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates. While `{decision-mode}` is `system-one`, pre-screen `build.yaml` review gates via `review-gate` and `derive-spec.yaml` drift/confidence classification via `derive-drift` (`system-one-decisions.md § 4. Phase 2 Gates`).
 
 #### Task Constraints
 
@@ -176,7 +176,7 @@ Commit messages are according to the template `context/templates/commit-message-
 
 ### 3. Output Generation (coordination)
 
-- **Maintain HANDOFF.md** — update `Phase:`/state and record what each agent delivered (`multi-agent-collaboration.md` §2 Handoff Hygiene); record `**Decision-Mode**:` and `**Decision-Mode Status & Rationale**` whenever `decision-mode=off` (`ADR-004`) or a `Sys1` `degraded: true` result occurs (`ADR-003`; see `system-one-decisions.md § 4. Fault Handling & Escalation`).
+- **Maintain HANDOFF.md** — update `Phase:`/state and record what each agent delivered (`multi-agent-collaboration.md` §2 Handoff Hygiene); record `review-gate` outcomes (`short-circuit`, `narrow`, or `escalate-ide`) and populate `**Decision-Mode**:` / `**Decision-Mode Status & Rationale**` whenever `decision-mode=off` (`ADR-004`) or a `Sys1` `degraded: true` result occurs (`ADR-003`; see `system-one-decisions.md § 5. Fault Handling & Escalation`).
 - **Update tasks.md** — mark task statuses as agents report back.
 - **Commit on behalf of subagents** — format → stage → commit → push, one at a time; verify the `Agent-Session` and `Co-Authored-By` trailers are present before committing (`agent-workflows.md` §1 Commit Procedure, `workspace-conventions.md` §Git Commits, `workflow-standards.md` §Orchestrator Agent Invocation).
 - **Append session metrics** to `artefacts/build/metrics/session-log.jsonl` (`agent-workflows.md` §3 Metrics Logging, `workspace-conventions.md` §Metrics Logging).
@@ -202,6 +202,9 @@ Gates marked `gate: true` require an explicit **APPROVED** verdict before procee
 In the `small-task` workflow the `hitl` gate is asserted by the **human**, never by a sub-agent — there are no sub-agents in that workflow. Present the change and record the human's APPROVED verdict before committing.
 
 When a subagent reports back, validate its output against the `validation:` block in the workflow YAML for that phase — do not accept a report at face value. The workflow YAML is the durable spec; the subagent's self-assessment is not.
+
+- **Phase 2 `review-gate` pre-screening (`build.yaml`)**: While `{decision-mode}` is `system-one`, screen `tasks-review` (`0.90`, zero-reviewer `short-circuit` permitted), `test-plan-review` (`0.85`, `narrow-only`), `sprint-review` (`0.85`, `narrow-only`), and `final-holistic-review` (`0.90`, `narrow-only` — always retain `>= 1` `Sys2` specialist) via `screen_review_gate` / `decide.py evaluate --gate review-gate --build-gate <phase>` (`system-one-decisions.md § 4. Phase 2 Gates`). Any touched file matching `Sys0` `protected-paths` (`context/models.yaml`), confidence below threshold, `decision-mode=off`, or `degraded=True` forces `escalate-ide` to the full `Sys2` panel. Log the gate outcome in `artefacts/build/HANDOFF.md` (`decision-log.jsonl` records per-call audit telemetry).
+- **Phase 2 `derive-drift` pre-classification (`derive-spec.yaml`)**: During `baseline-drift` / `confirmation` while `{decision-mode}` is `system-one`, run `classify_derive_drift` / `decide.py evaluate --gate derive-drift` against `repo-index.json` (`system-one-decisions.md § 4. Phase 2 Gates`) to rank doc-versus-code drift candidates ahead of pure code facts into `Verified`, `Needs Confirmation`, and `Assumed` bands without mutating canonical docs; on `off` or `degraded`, retain drift-first ordering (`Assumed` band) and log fallback rationale in `artefacts/build/HANDOFF.md`.
 
 ### Challenge Root Cause Claims (bugfix)
 
@@ -229,7 +232,7 @@ If compaction occurs while a subagent is running, the in-memory dispatch context
 
 Follow `multi-agent-collaboration.md` §1 Escalation. Subagents escalate to you, never directly to the human. Do not retry a failing subtask more than the configured threshold independently — report to the user with the failure evidence and await instruction. Append blocking interruptions to `artefacts/build/interruptions/{task-id}.jsonl` (`logging-template.md` §Interruption Log).
 
-When `Sys1` (`decide.py` or a Phase 1 gate) returns `degraded: true` (`ADR-003`), log the verbatim error, `http-status`, and `Sys2` fallback in `artefacts/build/HANDOFF.md` (`system-one-decisions.md § 4. Fault Handling & Escalation`) and complete the check via `Sys2` without skipping any `gate: true` review (`ADR-004`). If `Sys1` failures repeat across consecutive turns, halt retries and raise a human escalation with the failure evidence and an interruption record. When `{decision-mode}` is `system-one`, use `triage` (`system-one-decisions.md § 3. Phase 1 Gates`) to classify subagent escalations (`resolve_dispatch`, `resolve_document`, or `forward_to_human`).
+When `Sys1` (`decide.py` or a Phase 1/2 gate) returns `degraded: true` (`ADR-003`), log the verbatim error, `http-status`, and `Sys2` fallback in `artefacts/build/HANDOFF.md` (`system-one-decisions.md § 5. Fault Handling & Escalation`) and complete the check via `Sys2` without skipping any `gate: true` review (`ADR-004`). If `Sys1` failures repeat across consecutive turns, halt retries and raise a human escalation with the failure evidence and an interruption record. When `{decision-mode}` is `system-one`, use `triage` (`system-one-decisions.md § 3. Phase 1 Gates`) to classify subagent escalations (`resolve_dispatch`, `resolve_document`, or `forward_to_human`).
 
 ---
 

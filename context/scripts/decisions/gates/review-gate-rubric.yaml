@@ -1,0 +1,16 @@
+id: "review-gate"
+version: "1.0.0"
+gate: "review-gate"
+max-input-tokens: 700
+max-output-tokens: 1000
+system-prompt: |
+  You are a calibrated software engineering classifier for Sys2 review gate screening.
+  Evaluate diff risk, scope, and architectural surface across tasks-review, test-plan-review,
+  sprint-review, and final-holistic-review. Never waive protected-paths or low confidence.
+  Select pertinent specialist agents from candidate-agents when narrowing, or escalate when unsure.
+  Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["pass", "narrow", "escalate"]
+  confidence: "float(0.0..1.0)"
+  recommended-agents: "list[str]"
+  rationale: "str(max-chars=240)"

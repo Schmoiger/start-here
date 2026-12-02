@@ -93,7 +93,42 @@ Phase 1 gates live 1:1 alongside their YAML rubrics in `context/scripts/decision
 
 ---
 
-## 4. Fault Handling & Escalation
+## 4. Phase 2 Gates
+
+Phase 2 gates live 1:1 alongside their YAML rubrics in `context/scripts/decisions/gates/` (`ADR-001`, `ADR-007`), keeping `Sys1` input payloads within `<= 1,000` tokens (`max-input-tokens: 700` in Phase 2 rubrics; `MAX_SYS1_INPUT_TOKENS = 1000` in `gates/__init__.py`).
+
+| Gate | Implementation & Rubric | Trigger | Bounded Output & Fail-Safe |
+| :--- | :--- | :--- | :--- |
+| `review-gate` | `gates/review_gate.py` + `review-gate-rubric.yaml` | Pre-screening `build.yaml` review phases (`REQ-UC2-001`, `REQ-UC2-002`) | Truncates `diff-summary` (`250` tokens) and payload (`700` tokens); `Sys0` `protected-paths` or confidence below threshold forces `escalate-ide` (100% `Sys2` panel). |
+| `derive-drift` | `gates/derive_drift.py` + `derive-drift-rubric.yaml` | `derive-spec.yaml` drift ranking & confidence bands (`REQ-UC2-003`) | Compacts `repo-summary` counts & candidates (`700` tokens); ranks `drift` ahead of `code-fact` into `Verified` / `Needs Confirmation` / `Assumed`; never mutates canonical docs. |
+
+### Calibrated `review-gate` Policy & `Sys0` Protected Paths (`ADR-007`)
+
+Gate thresholds and flags are loaded from `tiers.decision.gates` in `context/models.yaml`:
+
+| `build.yaml` Gate (`--build-gate`) | Threshold | `allow-zero-reviewer` | `narrow-only` | Permitted `Sys1` Actions |
+| :--- | :--- | :--- | :--- | :--- |
+| `tasks-review` | `0.90` | `true` | `false` | `short-circuit` (`[]`), `narrow` (`>= 1` agent), or `escalate-ide` (full panel) |
+| `test-plan-review` | `0.85` | `false` | `true` | `narrow` (`>= 1` agent) or `escalate-ide` (full panel) |
+| `sprint-review` | `0.85` | `false` | `true` | `narrow` (`>= 1` agent) or `escalate-ide` (full panel) |
+| `final-holistic-review` | `0.90` | `false` | `true` | `narrow` (`>= 1` `Sys2` specialist) or `escalate-ide` (never zero-reviewer) |
+
+- **`Sys0` `protected-paths` escalation**: Before invoking `Sys1`, `screen_review_gate` (and `decide.py evaluate`) matches `touched_files` deterministically against `tiers.decision.protected-paths` in `context/models.yaml` (`**/migrations/**`, `**/*schema*.sql`, `**/auth/**`, `**/security/**`, `**/openapi.yaml`, `context/rules/secrets.md`, `context/scripts/validators/**`). Any match immediately forces `action="escalate-ide"` with `confidence=0.0`, `matched_protected_paths` populated, and 100% dispatch of `candidate_agents`.
+- **Fail-safe escalation**: Confidence below the configured gate threshold, an unrecognised verdict, `decision-mode=off`, or `degraded=True` always resolves to `action="escalate-ide"` with the full `Sys2` panel.
+
+### Procedure & Call Sites per Gate
+
+- **`review-gate` (`screen_review_gate` / `--gate review-gate --build-gate <phase>`)**: Invoke prior to dispatching `build.yaml` `tasks-review`, `test-plan-review`, `sprint-review`, or `final-holistic-review`. Supply `gate_name`, `touched_files`, bounded `diff_summary`, and the phase's `candidate_agents` panel. On `narrow`, spawn only `selected_agents` (filtered to `candidate_agents`, retaining at least one); on `short-circuit` (`tasks-review` only when clean and >= `0.90`), skip redundant `Sys2` spawns; on `escalate-ide`, dispatch the full `Sys2` panel.
+- **`derive-drift` (`classify_derive_drift` / `--gate derive-drift`)**: Invoke at `derive-spec.yaml` `baseline-drift` (Phase 2) and `draft`/`confirmation` (Phases 5/7) with `repo-index.json` (`deltas` or explicit `candidates`). Returns `ranked_candidates` ordered with `kind: "drift"` strictly ahead of `kind: "code-fact"` (`priority-rank: 1..N`), `confidence-pct` (`0..100`), and `confidence-band`: `Verified` (`85`–`100%`), `Needs Confirmation` (`50`–`84%`), or `Assumed` (`< 50%`). Canonical docs (`artefacts/product/**`, `artefacts/architecture/**`) are never modified. When `decision-mode=off`, `degraded=True`, or confidence `< 0.85`, `action` resolves to `escalate-ide` and drift candidates remain ordered first with `Assumed` (`0%`) confidence for `Sys2` completion.
+
+### Phase 2 Audit Logging
+
+- **Decision telemetry**: `decide.py` and `invoke_gate_rubric` append one record per evaluation to `artefacts/build/metrics/decision-log.jsonl` (recording `--build-gate` as `gate` when supplied, e.g. `tasks-review`, with `outcome` `short-circuit | narrow | escalate | degraded`), rolled up into `Agent-Session:` trailers (`decisions=<calls>/$<usd>[/degraded]`) by `context/scripts/prepare-commit-msg.py`.
+- **Orchestrator handoff record**: Record `review-gate` outcomes (`short-circuit`, `narrow`, or `escalate-ide` plus any `matched_protected_paths`) in `artefacts/build/HANDOFF.md`, and record `**Decision-Mode**:` / `**Decision-Mode Status & Rationale**` whenever `decision-mode=off` or `degraded=True` (`ADR-003`, `ADR-004`).
+
+---
+
+## 5. Fault Handling & Escalation
 
 `decide.py` is stateless across turns and uses zero hidden `.git/` circuit-breaker files (`ADR-003`).
 
@@ -104,13 +139,13 @@ Phase 1 gates live 1:1 alongside their YAML rubrics in `context/scripts/decision
 
 ### Orchestrator Logging & Repeated-Failure Escalation
 
-1. **Log degraded state in `HANDOFF.md`**: Whenever `decide.py` or a Phase 1 gate returns `degraded: true`, `@orchestrator` MUST record `**Decision-Mode**: degraded (...)` and populate `**Decision-Mode Status & Rationale**` in `artefacts/build/HANDOFF.md` with the verbatim `error-message`, `http-status`, and `Sys2` fallback confirmation.
+1. **Log degraded state in `HANDOFF.md`**: Whenever `decide.py` or a Phase 1/2 gate returns `degraded: true`, `@orchestrator` MUST record `**Decision-Mode**: degraded (...)` and populate `**Decision-Mode Status & Rationale**` in `artefacts/build/HANDOFF.md` with the verbatim `error-message`, `http-status`, and `Sys2` fallback confirmation.
 2. **Execute check via `Sys2`**: Never skip the underlying check or emit `APPROVED` / `short-circuit` on degradation; complete the gate or screening in `Sys2`.
 3. **Escalate repeated failures**: If `Sys1` degrades or fails across consecutive turns (or `triage` identifies a repeated `same_root_failure` loop), halt autonomous retries, raise an escalation to the human operator with the verbatim error evidence, and append a record to `artefacts/build/interruptions/{task-id}.jsonl` (`context/templates/logging-template.md` § 2. Interruption Log).
 
 ---
 
-## 5. Telemetry & Verification
+## 6. Telemetry & Verification
 
 - **Per-call log**: `artefacts/build/metrics/decision-log.jsonl` records `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome`, plus optional `fault-code` and `error` (`context/templates/logging-template.md` § 3. Decision Log).
 - **Commit trailer rollup**: `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` and appends `decisions=<calls>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0`.
