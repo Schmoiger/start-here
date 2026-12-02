@@ -284,15 +284,24 @@ class AntigravityExtractor(BaseExtractor):
             except Exception:
                 return ExtractionResult(error="antigravity_schema_drift")
 
+        # Preserve last known model across zero-delta commits in the same session
+        last_model = (
+            watermark.get("last_model")
+            if watermark.get("session_id") == session_id
+            else None
+        )
+        effective_model = resolved_model or last_model or "gemini"
+
         return ExtractionResult(
             tokens_in=delta_in,
             tokens_out=delta_out,
             thinking_tokens=delta_thinking,
-            model=resolved_model or "gemini",
+            model=effective_model,
             runtime="antigravity",
             watermark_updates={
                 "session_id": session_id,
                 "last_idx": max_idx,
+                "last_model": effective_model,
                 "total_in": watermark.get("total_in", 0) + delta_in,
                 "total_out": watermark.get("total_out", 0) + delta_out,
             },

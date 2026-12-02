@@ -1,0 +1,615 @@
+# Subtask Execution Plan: System-One Decision Engine Integration (Sprint 0 + MVP Sprints 1-4)
+# Schema: context/workflows/build.yaml (subtask_execution.schema)
+# Branch: feat/system-one
+# Created: 01/12/2026
+# Amended: 02/12/2026
+
+branch: feat/system-one
+workflow: build
+mvp_sprints: [0, 1, 2, 3, 4]
+deferred_sprints: [5, 6]
+
+sprints:
+  - sprint: 0
+    name: "Pre-Task: Antigravity/Gemini Projection & Cost-Conscious Model Tiering"
+    streams:
+      harness_agy:
+        - id: s0-red-agy
+          task_id: SYS1-000
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing assertions in test_gemini_adapter.py verifying Antigravity/Gemini projection output (.agents/skills/, GEMINI.md) and Google/Gemini tier mapping in context/models.yaml (small -> Flash, medium -> Hydrogen, large -> Neon)."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_gemini_adapter.py -v -> fails on updated AGY projection and Flash/Hydrogen/Neon tier assertions (RED)"
+          context_files:
+            - context/models.yaml:37-125
+            - context/scripts/tests/test_gemini_adapter.py
+            - artefacts/build/tasks-feat-system-one.md:100-115
+          file_scope:
+            - context/scripts/tests/test_gemini_adapter.py
+          max_retries: 2
+          depends_on: []
+
+        - id: s0-green-agy
+          task_id: SYS1-000
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Review and update Antigravity/Gemini projection under context/scripts/generators/adapters/gemini/ and update Google/Gemini tier mappings in context/models.yaml (small -> Flash, medium -> Hydrogen, large -> Neon), then regenerate projections."
+          acceptance_criteria: "uv run python context/scripts/generators/generate_adapters.py && uv run python context/scripts/validators/agent_definitions.py && uv run python context/scripts/validators/adapter_drift.py && uv run pytest context/scripts/tests/test_gemini_adapter.py -v -> exit code 0"
+          context_files:
+            - context/models.yaml:37-125
+            - context/scripts/tests/test_gemini_adapter.py
+            - context/agents/harness-analyst.md:66-93
+          file_scope:
+            - context/models.yaml
+            - context/scripts/generators/adapters/gemini/
+            - GEMINI.md
+            - .agents/skills/
+          max_retries: 2
+          depends_on: [s0-red-agy]
+
+  - sprint: 1
+    name: "Incidental Fixes & Config Foundation"
+    streams:
+      harness_secrets:
+        - id: s1-red-secrets
+          task_id: SYS1-001
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing unit tests for local gitignored .env acceptance, git add -f .env rejection, .env.template allowance, and hardcoded source secret rejection in secrets.py."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_validators.py -k secrets_env -v -> fails on new gitignored .env and staged .env assertions (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:423-427
+            - artefacts/architecture/architecture-decision-harness.md:53-60
+            - context/rules/secrets.md:1-30
+            - context/scripts/validators/secrets.py:1-127
+          file_scope:
+            - context/scripts/tests/test_validators.py
+          max_retries: 2
+          depends_on: [s0-green-agy]
+
+        - id: s1-green-secrets
+          task_id: SYS1-001
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Update context/rules/secrets.md and context/scripts/validators/secrets.py to permit gitignored local .env and .env.template while blocking tracked/staged .env and source secrets."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_validators.py -k secrets --cov=context/scripts/validators/secrets --cov-report=term-missing -v -> all tests pass, coverage >= 95%"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:423-427
+            - artefacts/architecture/architecture-decision-harness.md:53-60
+            - context/rules/secrets.md:1-30
+            - context/scripts/validators/secrets.py:1-127
+            - context/scripts/tests/test_validators.py
+          file_scope:
+            - context/rules/secrets.md
+            - context/scripts/validators/secrets.py
+          max_retries: 2
+          depends_on: [s1-red-secrets]
+
+      harness_targets:
+        - id: s1-red-targets
+          task_id: SYS1-002
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing unit tests verifying load_configured_targets() parses kebab-case runtimes=..., decision-engine=..., and decision-mode=... lines alongside legacy bare .agent-targets lines."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_adapters_core.py context/scripts/tests/test_adapter_drift.py -k agent_targets -v -> fails on key=value parsing assertions (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:347-365
+            - context/scripts/generators/generate_adapters.py:1-160
+            - context/scripts/validators/adapter_drift.py:1-160
+          file_scope:
+            - context/scripts/tests/test_adapters_core.py
+            - context/scripts/tests/test_adapter_drift.py
+          max_retries: 2
+          depends_on: [s0-green-agy]
+
+        - id: s1-green-targets
+          task_id: SYS1-002
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Update load_configured_targets() in generate_adapters.py (and any reader in adapter_drift.py) to parse kebab-case key=value and legacy bare .agent-targets formats."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_adapters_core.py context/scripts/tests/test_adapter_drift.py -v -> 0 failed, exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:347-365
+            - context/scripts/generators/generate_adapters.py:1-160
+            - context/scripts/validators/adapter_drift.py:1-160
+            - context/scripts/tests/test_adapters_core.py
+            - context/scripts/tests/test_adapter_drift.py
+          file_scope:
+            - context/scripts/generators/generate_adapters.py
+            - context/scripts/validators/adapter_drift.py
+          max_retries: 2
+          depends_on: [s1-red-targets]
+
+      devops_init:
+        - id: s1-red-init
+          task_id: SYS1-003
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing tests in test_init_preflight.py for init.sh --help (--decision-engine, --decision-mode, --offline-ok), .agent-targets kebab-case output, .env.template OPENROUTER_API_KEY, and mock HTTP 402 verbatim error surfacing + recovery."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_init_preflight.py -v -> fails on missing --decision-engine, --decision-mode, and preflight hooks (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:366-376
+            - .env.template:1-20
+            - init.sh:1-180
+          file_scope:
+            - context/scripts/tests/test_init_preflight.py
+          max_retries: 2
+          depends_on: [s1-green-secrets]
+
+        - id: s1-green-init
+          task_id: SYS1-003
+          phase: tdd-green
+          agent: devops
+          status: pending
+          description: "Add OPENROUTER_API_KEY=\"\" to .env.template and update init.sh with --decision-engine, --decision-mode, --offline-ok, kebab-case .agent-targets persistence, and pre-flight recovery."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_init_preflight.py -v && ./init.sh --help | grep -q -- '--decision-mode' -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:366-376
+            - .env.template:1-20
+            - init.sh:1-616
+            - context/scripts/tests/test_init_preflight.py
+          file_scope:
+            - .env.template
+            - init.sh
+          max_retries: 2
+          depends_on: [s1-red-init]
+
+  - sprint: 2
+    name: "Core Sys1 Decision Adapter, Official SDKs & Backoff/Error Surfacing"
+    streams:
+      harness_models:
+        - id: s2-red-models
+          task_id: SYS1-004
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing schema tests in test_decision_config.py checking kebab-case tiers.decision.providers (openrouter, typesafe, local, noop), retry-max-attempts, gates thresholds (0.90/0.85, narrow-only), and protected-paths in context/models.yaml."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_config.py -v -> fails on missing providers.openrouter and gates keys (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:258-325
+            - context/models.yaml:1-60
+          file_scope:
+            - context/scripts/tests/test_decision_config.py
+          max_retries: 2
+          depends_on: [s0-green-agy]
+
+        - id: s2-green-models
+          task_id: SYS1-004
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Extend tiers.decision in context/models.yaml with kebab-case default-provider, max-total-tokens, retry-max-attempts, providers, gates, and protected-paths."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_config.py -v && uv run python context/scripts/validators/agent_definitions.py -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:258-325
+            - context/models.yaml:1-60
+            - context/scripts/tests/test_decision_config.py
+          file_scope:
+            - context/models.yaml
+          max_retries: 2
+          depends_on: [s2-red-models]
+
+      python_decisions:
+        - id: s2-red-core
+          task_id: SYS1-005
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing tests in test_decision_core.py for config.py LUT + fallback constants, env_loader.py env -i loading + redaction, mode.py 16-case decision-mode precedence table, and rubric_loader.py kebab-case schema validation."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_core.py -v -> fails with ModuleNotFoundError / assertion errors (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:121-171
+            - artefacts/architecture/architecture-harness.md:258-365
+            - artefacts/product/requirements-harness.md:127-137
+          file_scope:
+            - context/scripts/tests/test_decision_core.py
+          max_retries: 2
+          depends_on: [s2-green-models]
+
+        - id: s2-green-core
+          task_id: SYS1-005
+          phase: tdd-green
+          agent: python-coder
+          status: pending
+          description: "Implement context/scripts/decisions/{__init__.py,config.py,env_loader.py,mode.py,rubric_loader.py}."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_core.py --cov=context/scripts/decisions --cov-report=term-missing -v -> all tests pass, coverage >= 95%"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:121-171
+            - artefacts/architecture/architecture-harness.md:258-365
+            - context/models.yaml:20-90
+            - context/scripts/tests/test_decision_core.py
+          file_scope:
+            - context/scripts/decisions/__init__.py
+            - context/scripts/decisions/config.py
+            - context/scripts/decisions/env_loader.py
+            - context/scripts/decisions/mode.py
+            - context/scripts/decisions/rubric_loader.py
+          max_retries: 2
+          depends_on: [s2-red-core]
+
+        - id: s2-red-providers
+          task_id: SYS1-006
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing mock-SDK tests in test_decision_providers.py for OpenRouterProvider (OpenAI SDK + usage.cost + preflight), TypeSafeProvider, LocalProvider, NoopProvider, and registry factory."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_providers.py -v -> fails on missing providers package (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:164-171
+            - artefacts/architecture/architecture-harness.md:210-257
+            - context/scripts/decisions/config.py
+          file_scope:
+            - context/scripts/tests/test_decision_providers.py
+          max_retries: 2
+          depends_on: [s2-green-core]
+
+        - id: s2-green-providers
+          task_id: SYS1-006
+          phase: tdd-green
+          agent: python-coder
+          status: pending
+          description: "Add openai>=1.0.0 (and official TypeSafe SDK where applicable) to pyproject.toml via uv add and implement context/scripts/decisions/providers/{__init__.py,base.py,openrouter.py,typesafe.py,local.py,noop.py}."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_providers.py --cov=context/scripts/decisions/providers --cov-report=term-missing -v -> all tests pass, coverage >= 95%"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:164-171
+            - artefacts/architecture/architecture-harness.md:210-257
+            - context/scripts/decisions/config.py
+            - context/scripts/decisions/env_loader.py
+            - context/scripts/tests/test_decision_providers.py
+          file_scope:
+            - pyproject.toml
+            - uv.lock
+            - context/scripts/decisions/providers/__init__.py
+            - context/scripts/decisions/providers/base.py
+            - context/scripts/decisions/providers/openrouter.py
+            - context/scripts/decisions/providers/typesafe.py
+            - context/scripts/decisions/providers/local.py
+            - context/scripts/decisions/providers/noop.py
+          max_retries: 2
+          depends_on: [s2-red-providers]
+
+        - id: s2-red-cli
+          task_id: SYS1-007
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing fault-injection and CLI tests in test_decision_cli.py for bounded exponential backoff on 429/503/timeout, immediate verbatim error surfacing with zero retries on 401/402/invalid-schema, zero .git/.decision-circuit.json creation, decision-log.jsonl append, and decide.py subcommands (evaluate, preflight, status)."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_cli.py -v -> fails on missing telemetry/decide modules (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:176-209
+            - artefacts/architecture/architecture-harness.md:379-403
+            - artefacts/architecture/architecture-harness.md:430-511
+            - artefacts/architecture/architecture-decision-harness.md:27-37
+          file_scope:
+            - context/scripts/tests/test_decision_cli.py
+          max_retries: 2
+          depends_on: [s2-green-providers]
+
+        - id: s2-green-cli
+          task_id: SYS1-007
+          phase: tdd-green
+          agent: python-coder
+          status: pending
+          description: "Implement context/scripts/decisions/{telemetry.py,decide.py} satisfying CLI, bounded transient backoff, immediate hard-fault surfacing, and kebab-case JSONL telemetry contracts."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_cli.py --cov=context/scripts/decisions --cov-report=term-missing -v -> all tests pass, coverage >= 95%"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:176-209
+            - artefacts/architecture/architecture-harness.md:379-403
+            - context/scripts/decisions/providers/base.py
+            - context/scripts/tests/test_decision_cli.py
+          file_scope:
+            - context/scripts/decisions/telemetry.py
+            - context/scripts/decisions/decide.py
+          max_retries: 2
+          depends_on: [s2-red-cli]
+
+        - id: s2-blue-decisions
+          task_id: SYS1-007
+          phase: tdd-blue
+          agent: python-coder
+          status: pending
+          description: "Refactor shared redaction, exponential backoff, and error-formatting helpers across context/scripts/decisions/ with zero behaviour changes."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_*.py -v && uv run ruff check context/scripts/decisions/ -> exit code 0"
+          context_files:
+            - context/scripts/decisions/decide.py
+            - context/scripts/decisions/telemetry.py
+            - context/scripts/decisions/env_loader.py
+          file_scope:
+            - context/scripts/decisions/decide.py
+            - context/scripts/decisions/telemetry.py
+            - context/scripts/decisions/env_loader.py
+          max_retries: 2
+          depends_on: [s2-green-cli]
+
+  - sprint: 3
+    name: "Spend Telemetry, Validators & decision-mode Wiring"
+    streams:
+      harness_templates:
+        - id: s3-green-templates
+          task_id: SYS1-008
+          phase: docs
+          agent: harness-analyst
+          status: pending
+          description: "Update logging-template.md, tasks-doc-template.md, handoff-template.md, and commit-message-template.md with kebab-case decision-log.jsonl schema, Decision-Mode status/rationale fields, and decisions= trailer field."
+          acceptance_criteria: "uv run python context/scripts/validators/tech_writing.py spelling context/templates/logging-template.md context/templates/tasks-doc-template.md context/templates/handoff-template.md context/templates/commit-message-template.md && uv run python context/scripts/validators/verify_typst_formatting.py context/templates/logging-template.md context/templates/tasks-doc-template.md context/templates/handoff-template.md context/templates/commit-message-template.md -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:377-413
+            - artefacts/architecture/architecture-decision-harness.md:40-50
+            - context/templates/logging-template.md
+            - context/templates/tasks-doc-template.md
+            - context/templates/handoff-template.md
+            - context/templates/commit-message-template.md
+          file_scope:
+            - context/templates/logging-template.md
+            - context/templates/tasks-doc-template.md
+            - context/templates/handoff-template.md
+            - context/templates/commit-message-template.md
+          max_retries: 2
+          depends_on: [s2-blue-decisions]
+
+      harness_hook:
+        - id: s3-red-hook
+          task_id: SYS1-009
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing tests in test_runtime_telemetry.py for extract_decision_delta() (0 calls omitted, healthy delta, degraded delta, truncated log reset) and prepare-commit-msg trailer injection."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_runtime_telemetry.py -k decision -v -> fails on missing extract_decision_delta (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:404-413
+            - context/scripts/prepare-commit-msg.py:550-720
+          file_scope:
+            - context/scripts/tests/test_runtime_telemetry.py
+          max_retries: 2
+          depends_on: [s2-blue-decisions]
+
+        - id: s3-green-hook
+          task_id: SYS1-009
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Implement .git/.decisions-watermark.json delta aggregation and decisions=<calls>/$<usd>[/degraded] injection in context/scripts/prepare-commit-msg.py."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_runtime_telemetry.py --cov=context/scripts/prepare-commit-msg --cov-report=term-missing -v -> all tests pass"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:404-413
+            - context/scripts/prepare-commit-msg.py:550-896
+            - context/scripts/tests/test_runtime_telemetry.py
+          file_scope:
+            - context/scripts/prepare-commit-msg.py
+          max_retries: 2
+          depends_on: [s3-red-hook]
+
+      harness_validator:
+        - id: s3-red-validator
+          task_id: SYS1-010
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing tests in test_validators.py for AGENT_SESSION_PATTERN decisions= regex and kebab-case decision-log.jsonl schema validation under workspace_conventions.py metrics."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_validators.py -k 'decision_trailer or decision_metrics' -v -> fails on new validator assertions (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:414-422
+            - context/scripts/validators/workspace_conventions.py:60-200
+            - context/scripts/validators/workspace_conventions.py:550-715
+          file_scope:
+            - context/scripts/tests/test_validators.py
+          max_retries: 2
+          depends_on: [s2-blue-decisions]
+
+        - id: s3-green-validator
+          task_id: SYS1-010
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Update context/scripts/validators/workspace_conventions.py with decisions= trailer regex and decision-log.jsonl metrics validation (with zero pre-commit diff-blocker on .agent-targets or tasks-*.md per ADR-004)."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_validators.py -v -> 0 failed, exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:414-422
+            - context/scripts/validators/workspace_conventions.py:1-715
+            - context/scripts/tests/test_validators.py
+          file_scope:
+            - context/scripts/validators/workspace_conventions.py
+          max_retries: 2
+          depends_on: [s3-red-validator]
+
+      harness_wiring:
+        - id: s3-red-wiring
+          task_id: SYS1-011
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing compilation test in test_e2e_compilation.py verifying generated AGENTS.md includes decision-mode precedence and DoD governance instructions from agents-md.yaml."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_e2e_compilation.py -k decision_mode -v -> fails on missing AGENTS.md decision-mode text (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:347-365
+            - context/workflows/agents-md.yaml:1-24
+          file_scope:
+            - context/scripts/tests/test_e2e_compilation.py
+          max_retries: 2
+          depends_on: [s1-green-targets, s3-green-templates]
+
+        - id: s3-green-wiring
+          task_id: SYS1-011
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Add decision-mode resolution and DoD governance bullet to context/workflows/agents-md.yaml and add Sys1 Decision Engine ROI accounting to context/skills/tokenomics-audit.md."
+          acceptance_criteria: "uv run python context/scripts/generators/generate_adapters.py && uv run python context/scripts/validators/adapter_drift.py && uv run pytest context/scripts/tests/test_e2e_compilation.py -v -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:347-365
+            - artefacts/product/requirements-harness.md:146-154
+            - context/workflows/agents-md.yaml:1-24
+            - context/skills/tokenomics-audit.md:1-163
+          file_scope:
+            - context/workflows/agents-md.yaml
+            - context/skills/tokenomics-audit.md
+          max_retries: 2
+          depends_on: [s3-red-wiring]
+
+  - sprint: 4
+    name: "Phase 1 MVP Gates, Dual Documentation & Full-Harness Architecture Expansion"
+    streams:
+      python_p1:
+        - id: s4-red-p1
+          task_id: SYS1-012
+          phase: tdd-red
+          agent: functional-tester
+          status: pending
+          description: "Write failing unit tests in test_decision_gates_p1.py for 1:1 co-located gates: prune.py + prune-rubric.yaml (< 2,500 tokens + implementer/reviewer parity), fitness.py + fitness-rubric.yaml (H1-H8 + R1-R7 verdicts), and triage.py + triage-rubric.yaml (repeated root-cause detection + < 300 token summary)."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_gates_p1.py -v -> fails on missing gates package (RED)"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:126-163
+            - artefacts/architecture/architecture-harness.md:326-346
+            - artefacts/product/requirements-harness.md:155-162
+          file_scope:
+            - context/scripts/tests/test_decision_gates_p1.py
+          max_retries: 2
+          depends_on: [s2-blue-decisions]
+
+        - id: s4-green-p1
+          task_id: SYS1-012
+          phase: tdd-green
+          agent: python-coder
+          status: pending
+          description: "Implement Phase 1 1:1 co-located gate scripts and kebab-case rubrics in context/scripts/decisions/gates/ (prune.py + prune-rubric.yaml, fitness.py + fitness-rubric.yaml, triage.py + triage-rubric.yaml)."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_gates_p1.py --cov=context/scripts/decisions/gates --cov-report=term-missing -v -> all tests pass, coverage >= 95%"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:126-163
+            - artefacts/architecture/architecture-harness.md:326-346
+            - context/scripts/decisions/decide.py
+            - context/scripts/decisions/rubric_loader.py
+            - context/scripts/tests/test_decision_gates_p1.py
+          file_scope:
+            - context/scripts/decisions/gates/__init__.py
+            - context/scripts/decisions/gates/prune.py
+            - context/scripts/decisions/gates/prune-rubric.yaml
+            - context/scripts/decisions/gates/fitness.py
+            - context/scripts/decisions/gates/fitness-rubric.yaml
+            - context/scripts/decisions/gates/triage.py
+            - context/scripts/decisions/gates/triage-rubric.yaml
+          max_retries: 2
+          depends_on: [s4-red-p1]
+
+        - id: s4-blue-p1
+          task_id: SYS1-012
+          phase: tdd-blue
+          agent: python-coder
+          status: pending
+          description: "Refactor Phase 1 gate prompt payload builders to enforce strict <= 1,000 token per-call ceilings with zero behaviour changes."
+          acceptance_criteria: "uv run pytest context/scripts/tests/test_decision_gates_p1.py -v && uv run ruff check context/scripts/decisions/gates/ -> exit code 0"
+          context_files:
+            - context/scripts/decisions/gates/prune.py
+            - context/scripts/decisions/gates/fitness.py
+            - context/scripts/decisions/gates/triage.py
+          file_scope:
+            - context/scripts/decisions/gates/prune.py
+            - context/scripts/decisions/gates/fitness.py
+            - context/scripts/decisions/gates/triage.py
+          max_retries: 2
+          depends_on: [s4-green-p1]
+
+      harness_skill:
+        - id: s4-green-skill
+          task_id: SYS1-013
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Author context/skills/system-one-decisions.md and wire Phase 1 gate invocation, HANDOFF.md error/rationale logging, workflow DoD governance, and repeated-failure human escalation into context/agents/orchestrator.md."
+          acceptance_criteria: "uv run python context/scripts/validators/agent_definitions.py && uv run python context/scripts/validators/tech_writing.py spelling context/skills/system-one-decisions.md context/agents/orchestrator.md -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:176-209
+            - artefacts/architecture/architecture-decision-harness.md:27-50
+            - artefacts/product/requirements-harness.md:155-162
+            - context/agents/orchestrator.md:1-232
+          file_scope:
+            - context/skills/system-one-decisions.md
+            - context/agents/orchestrator.md
+          max_retries: 2
+          depends_on: [s3-green-wiring, s4-blue-p1]
+
+      docs_ops:
+        - id: s4-docs-ops
+          task_id: SYS1-014
+          phase: docs
+          agent: documentation
+          status: pending
+          description: "Update README.md, context/README.md, context/workflows/README.md, and context/scripts/validators/README.md with Sys1 setup, kebab-case .agent-targets format, 1:1 gate-and-rubric conventions, telemetry fields, and backoff/escalation troubleshooting."
+          acceptance_criteria: "uv run python context/scripts/validators/tech_writing.py spelling README.md context/README.md context/workflows/README.md context/scripts/validators/README.md && uv run python context/scripts/validators/verify_typst_formatting.py README.md context/README.md context/workflows/README.md context/scripts/validators/README.md -> exit code 0"
+          context_files:
+            - artefacts/product/requirements-harness.md:188-194
+            - artefacts/architecture/architecture-harness.md:347-427
+            - artefacts/architecture/architecture-harness.md:583-596
+            - README.md
+            - context/README.md
+            - context/workflows/README.md
+            - context/scripts/validators/README.md
+          file_scope:
+            - README.md
+            - context/README.md
+            - context/workflows/README.md
+            - context/scripts/validators/README.md
+          max_retries: 2
+          depends_on: [s1-green-init, s4-green-skill]
+
+      docs_manuscript:
+        - id: s4-docs-manuscript
+          task_id: SYS1-015
+          phase: docs
+          agent: documentation
+          status: pending
+          description: "Update context/docs/agentic-framework.md, agentic-framework-reference.md, and rhythm-of-delivery.md (via symlink) with Sys0/Sys1/Sys2 division of labour and SemVer MINOR bumps per doc-standards.md §8.2."
+          acceptance_criteria: "uv run python context/scripts/validators/framework_docs_staleness.py && uv run python context/scripts/validators/tech_writing.py spelling context/docs/agentic-framework.md context/docs/agentic-framework-reference.md context/docs/rhythm-of-delivery.md && uv run python context/scripts/validators/verify_typst_formatting.py context/docs/agentic-framework.md context/docs/agentic-framework-reference.md context/docs/rhythm-of-delivery.md -> exit code 0"
+          context_files:
+            - artefacts/product/requirements-harness.md:188-194
+            - artefacts/architecture/architecture-harness.md:13-70
+            - context/standards/doc-standards.md:511-528
+          file_scope:
+            - context/docs/agentic-framework.md
+            - context/docs/agentic-framework-reference.md
+            - context/docs/rhythm-of-delivery.md
+          max_retries: 2
+          depends_on: [s4-green-skill]
+
+      arch_expansion:
+        - id: s4-arch-full-harness
+          task_id: SYS1-016
+          phase: docs
+          agent: solution-architect
+          status: pending
+          description: "Expand artefacts/architecture/architecture-harness.md into a comprehensive full-harness architecture document covering canonical core, all runtime adapter generators, git-embedded telemetry, git-subrepo distribution, Sys0 validator suite, and Sys0/Sys1/Sys2 integration."
+          acceptance_criteria: "uv run python context/scripts/validators/tech_writing.py spelling artefacts/architecture/architecture-harness.md && uv run python context/scripts/validators/verify_typst_formatting.py artefacts/architecture/architecture-harness.md -> exit code 0"
+          context_files:
+            - artefacts/architecture/architecture-harness.md:1-125
+            - artefacts/architecture/architecture-harness.md:539-580
+            - context/README.md
+            - context/scripts/validators/README.md
+          file_scope:
+            - artefacts/architecture/architecture-harness.md
+          max_retries: 2
+          depends_on: [s4-green-skill]
+
+      harness_verify:
+        - id: s4-verify-mvp
+          task_id: SYS1-017
+          phase: tdd-green
+          agent: harness-analyst
+          status: pending
+          description: "Regenerate all runtime projections and execute full validator and pytest verification sweep across all MVP changes."
+          acceptance_criteria: "uv run python context/scripts/generators/generate_adapters.py && uv run python context/scripts/validators/agent_definitions.py && uv run python context/scripts/validators/adapter_drift.py && uv run python context/scripts/validators/framework_docs_staleness.py && uv run python context/scripts/validators/secrets.py && uv run pytest context/scripts/tests/ -v -> exit code 0, zero *-jev.yaml files in context/workflows/"
+          context_files:
+            - artefacts/build/tasks-feat-system-one.md:1-175
+            - context/agents/harness-analyst.md:66-93
+          file_scope:
+            - AGENTS.md
+            - CLINE.md
+            - CLAUDE.md
+            - GEMINI.md
+          max_retries: 2
+          depends_on: [s3-green-hook, s3-green-validator, s4-docs-ops, s4-docs-manuscript, s4-arch-full-harness]

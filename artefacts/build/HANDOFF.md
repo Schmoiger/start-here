@@ -1,17 +1,17 @@
 # Handoff: System-One Decision Engine Integration (`feat/system-one`)
 
 **From**: @orchestrator
-**To**: @solution-architect
-**Date**: 2026-12-01
-**Workflow**: design
-**Phase**: discovery (complete — ready for design-architecture / build planning)
+**To**: @harness-analyst
+**Date**: 2026-12-02
+**Workflow**: build
+**Phase**: sprint-0 (ready to begin SYS1-000 after human approval of revised PRD, architecture, and build plan)
 **Status**: ready
 
 ---
 
 ## Summary
 
-`PRD-001` is approved by the human operator on branch `feat/system-one` with all six open questions (`OQ-001`–`OQ-006`) resolved. Seed example requirements were archived to `artefacts/product/archive/` and the System-One PRD suite (`discovery-notes.md`, `requirements.md`, `user-stories.md`, `open-questions.md`) is validated and ready to commit.
+Human operator approved the revised System-One product (`*-harness.md`), architecture (`architecture-harness.md`, `architecture-decision-harness.md`), and build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) on `feat/system-one`. Ready to commit and begin Sprint 0 (`SYS1-000`: Antigravity/Gemini projection review and cost-conscious Flash/Hydrogen/Neon model tiering).
 
 ---
 
@@ -20,8 +20,9 @@
 | ID | Task | Status | Notes |
 |----|------|--------|-------|
 | DISC-001 | Brainstorm System-One architecture, mode precedence, telemetry, and unhappy paths | complete | Validated with human operator in session |
-| PRD-001 | Author comprehensive System-One PRD (`discovery-notes.md`, `requirements.md`, `user-stories.md`, `open-questions.md`) | complete | Verified via `tech_writing.py`, `verify_typst_formatting.py`, `workspace_conventions.py` |
-| REV-001 | Joint human review of `requirements.md` and `open-questions.md` (`OQ-001`–`OQ-006`) | complete | Approved; all six open questions resolved and folded into PRD |
+| PRD-001 | Author & revise System-One PRD (`*-harness.md`) | complete | Renamed to `*-harness.md`, `Sys0`/`Sys1`/`Sys2`, `decision-mode`, backoff/escalation, DoD governance |
+| ARCH-001 | Author & revise System-One architecture (`architecture-harness.md`, `architecture-decision-harness.md`) | complete | Merged component design doc, top-down flow, official SDKs, 1:1 co-located gates, Troubleshooting |
+| PLAN-001 | Author & revise build plan (`tasks-feat-system-one.md`, `subtask-plan.yaml`) | complete | Added Sprint 0 (`SYS1-000`), full-harness architecture expansion (`SYS1-016`), Flash/Hydrogen/Neon tiering |
 
 ---
 
@@ -29,7 +30,7 @@
 
 | ID | Task | Priority | Depends On |
 |----|------|----------|------------|
-| ARCH-001 | Author System-One architecture / build plan (next phase per human direction) | critical | REV-001 |
+| SYS1-000 | Sprint 0: Review Antigravity/Gemini projection and update `context/models.yaml` (Flash / Hydrogen / Neon) | critical | PLAN-001 |
 
 ---
 

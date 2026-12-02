@@ -18,7 +18,7 @@ Baseline example requirements specification shipped with `start-here` covering t
 ## Current Replacements
 
 Active documents that replaced archived ones:
-- `artefacts/product/requirements.md` (System-One Decision Engine Integration PRD)
-- `artefacts/product/discovery-notes.md` (Validated problem statement and discovery synthesis)
-- `artefacts/product/user-stories.md` (End-to-end operator, contributor, and author stories)
-- `artefacts/product/open-questions.md` (Calibration thresholds and architectural questions for review)
+- `artefacts/product/requirements-harness.md` (System-One Decision Engine Integration PRD)
+- `artefacts/product/discovery-notes-harness.md` (Validated problem statement and discovery synthesis)
+- `artefacts/product/user-stories-harness.md` (End-to-end operator, contributor, and author stories)
+- `artefacts/product/open-questions-harness.md` (Calibration thresholds and architectural decision log)
