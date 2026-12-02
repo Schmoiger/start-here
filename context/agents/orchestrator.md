@@ -157,7 +157,7 @@ Before dispatch, update state, phase, and per-agent delivery records and also af
 - Read the agent's `model` frontmatter and pass it as the Agent tool's `model` parameter
 
 #### Check Completion
-Validate each report against the workflow YAML `validation:` block — never at face value. Loop on failure; a completed workstream spawns its next task until `Is Workstream Complete?` yields - ### Challenge Root Cause Claims (bugfix).
+Validate each report against the workflow YAML `validation:` block — never at face value. Loop on failure; a completed workstream spawns its next task until `Is Workstream Complete?` yields - ### Challenge Root Cause Claims (bugfix). When a report surfaces a non-blocking defect (e.g. a missing optional/lint tool or pre-existing warning), log a one-line `INSTEAD` entry in `artefacts/build/bugs.md` (`context-framework.md` §Bugs — Unplanned Defects) before committing so momentum is preserved without dropping the defect.
 
 #### Commit
 Commit messages are according to the template `context/templates/commit-message-template.md`. Sub-agents should provide a commit message file file for you to commit on their behalf. Commit sequentially to avoid collisions: format → stage → commit → push one at a time, `Agent-Session` and `Co-Authored-By` trailers verified (mechanics: §3 Output Generation).
