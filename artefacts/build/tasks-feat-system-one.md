@@ -69,10 +69,10 @@ Every agent executing tasks on `feat/system-one` requires these baseline project
 | SYS1-005 | critical | completed | SYS1-004 | Implement `config.py`, `env_loader.py`, `mode.py`, and `rubric_loader.py` in `context/scripts/decisions/` |
 | SYS1-006 | critical | completed | SYS1-005 | Add official Python SDKs (`openai>=1.0.0` via `uv add`) to `pyproject.toml` and implement `base.py`, `openrouter.py`, `typesafe.py`, `local.py`, and `noop.py` adapters |
 | SYS1-007 | critical | completed | SYS1-006 | Implement `telemetry.py` and `decide.py` CLI (`evaluate`, `preflight`, `status`) with transient exponential backoff and immediate hard-fault surfacing |
-| SYS1-008 | high | pending | SYS1-007 | Update logging, tasks, handoff, and commit-message templates for `decision-log.jsonl`, `Decision-Mode`, and `decisions=` fields |
-| SYS1-009 | critical | pending | SYS1-007 | Extend `prepare-commit-msg.py` with `.git/.decisions-watermark.json` and `decisions=` trailer rollup |
-| SYS1-010 | critical | pending | SYS1-007 | Extend `workspace_conventions.py` with `decisions=` trailer regex and `decision-log.jsonl` metrics validation |
-| SYS1-011 | high | pending | SYS1-002, SYS1-008 | Wire `decision-mode` precedence and DoD governance into `agents-md.yaml` and add `Sys1` ROI section to `tokenomics-audit.md` |
+| SYS1-008 | high | completed | SYS1-007 | Update logging, tasks, handoff, and commit-message templates for `decision-log.jsonl`, `Decision-Mode`, and `decisions=` fields |
+| SYS1-009 | critical | completed | SYS1-007 | Extend `prepare-commit-msg.py` with `.git/.decisions-watermark.json` and `decisions=` trailer rollup |
+| SYS1-010 | critical | completed | SYS1-007 | Extend `workspace_conventions.py` with `decisions=` trailer regex and `decision-log.jsonl` metrics validation |
+| SYS1-011 | high | completed | SYS1-002, SYS1-008 | Wire `decision-mode` precedence and DoD governance into `agents-md.yaml` and add `Sys1` ROI section to `tokenomics-audit.md` |
 | SYS1-012 | critical | pending | SYS1-007 | Implement Phase 1 MVP 1:1 co-located gates and rubrics (`prune.py` + `prune-rubric.yaml`, `fitness.py` + `fitness-rubric.yaml`, `triage.py` + `triage-rubric.yaml`) |
 | SYS1-013 | high | pending | SYS1-011, SYS1-012 | Author `context/skills/system-one-decisions.md` and wire Phase 1 invocation, `HANDOFF.md` error/rationale logging, and repeated-failure escalation into `orchestrator.md` |
 | SYS1-014 | medium | pending | SYS1-003, SYS1-013 | Update operational repo documentation (`README.md`, `context/README.md`, `context/workflows/README.md`, `context/scripts/validators/README.md`) |

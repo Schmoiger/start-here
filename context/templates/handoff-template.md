@@ -6,6 +6,7 @@
 **Workflow**: {build|design|prototype|deploy|bugfix|full-test|content|continuous-improvement|small-task}
 **Phase**: {phase-id from workflow YAML}
 **Status**: {ready|blocked|needs_review|failed}
+**Decision-Mode**: {system-one|off|degraded (error or rationale)}
 
 ---
 
@@ -58,6 +59,9 @@
 **Key Decisions**:
 - {decision 1}
 - {decision 2}
+
+**Decision-Mode Status & Rationale** *(required if `Decision-Mode` is `off` or `degraded`)*:
+- {Include `Decision-Mode` branch override rationale (`ADR-004`) or verbatim `decide.py` provider error (`HTTP 401`/`402`/timeout) and `Sys2` fallback confirmation (`ADR-003`); escalate to human if faults repeat across consecutive turns}
 
 **Warnings**:
 - {gotcha or non-obvious issue}

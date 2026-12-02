@@ -1432,3 +1432,278 @@ class TestLoggingTemplateDocs:
         """Test that the agent template points at the schema instead of restating it."""
         text = (self.TEMPLATES / "agent-template.md").read_text()
         assert "context/templates/logging-template.md" in text
+
+
+class TestDecisionsTrailer:
+    """Tests for Agent-Session decisions= trailer validation (SYS1-010 / REQ-TEL-003)."""
+
+    @staticmethod
+    def _commit_msg(agent_session_line: str) -> str:
+        return (
+            "feat(decisions): record decision telemetry\n\n"
+            "Implements Sys1 decision telemetry trailer validation.\n\n"
+            "Tasks: SYS1-010\n"
+            f"{agent_session_line}\n"
+            "Co-Authored-By: Cursor <cursor@cursor.com>\n"
+        )
+
+    def test_decisions_trailer_should_accept_canonical_and_omitted_when_commit_msg_valid(self):
+        """Canonical Agent-Session trailers accept optional decisions= and remain backwards-compatible."""
+        # Given canonical Agent-Session lines with healthy, degraded, and omitted decisions= fields
+        valid_trailers = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=1 tokens=8.2K/5.1K decisions=14/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K decisions=3/$0.001/degraded",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.0003",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
+        ]
+
+        # When validating each commit message
+        results = [validate_commit_message(self._commit_msg(line)) for line in valid_trailers]
+
+        # Then every valid canonical trailer passes with no error
+        for trailer, (is_valid, error) in zip(valid_trailers, results, strict=True):
+            assert is_valid, f"Expected valid canonical trailer '{trailer}' to pass: {error}"
+            assert error == ""
+
+    def test_decisions_trailer_should_accept_hook_appended_form_when_decisions_present(self):
+        """Hook-appended Agent-Session trailers accept optional decisions= with or without /degraded."""
+        # Given hook-appended Agent-Session lines with healthy, degraded, and omitted decisions=
+        hook_trailers = [
+            "Agent-Session: agents=python-coder dispatch=human interactions=2 approvals=0 tool=cursor model=sonnet tokens=35.01M/47.2K decisions=14/$0.004",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=3/$0.001/degraded",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet tokens=35.01M/47.2K",
+        ]
+
+        # When validating each hook-appended commit message
+        results = [validate_commit_message(self._commit_msg(line)) for line in hook_trailers]
+
+        # Then every hook-appended trailer passes with no error
+        for trailer, (is_valid, error) in zip(hook_trailers, results, strict=True):
+            assert is_valid, f"Expected valid hook-appended trailer '{trailer}' to pass: {error}"
+            assert error == ""
+
+    def test_decisions_trailer_should_accept_valid_and_reject_malformed_when_run_via_cli(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """CLI commit-msg subcommand accepts valid/omitted decisions= and rejects malformed tokens."""
+        # Given commit message files with valid, omitted, and malformed decisions= tokens
+        valid_cases = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=3/$0.001/degraded",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
+        ]
+        malformed_cases = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=bad",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=abc/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004/other",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=bad",
+        ]
+        monkeypatch.chdir(tmp_path)
+
+        # When validating valid and malformed commit messages via workspace_conventions.py commit-msg
+        for idx, trailer in enumerate(valid_cases):
+            msg_file = tmp_path / f"valid_{idx}.txt"
+            msg_file.write_text(self._commit_msg(trailer))
+            monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "commit-msg", str(msg_file)])
+            exit_code = workspace_conventions_main()
+            capsys.readouterr()
+            # Then valid and omitted decisions= trailers exit 0
+            assert exit_code == 0, f"Expected exit 0 for valid trailer: {trailer}"
+
+        for idx, trailer in enumerate(malformed_cases):
+            msg_file = tmp_path / f"invalid_{idx}.txt"
+            msg_file.write_text(self._commit_msg(trailer))
+            monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "commit-msg", str(msg_file)])
+            exit_code = workspace_conventions_main()
+            stderr = capsys.readouterr().err
+            # Then malformed decisions= trailers exit 1 with format error
+            assert exit_code == 1, f"Expected exit 1 for malformed trailer: {trailer}"
+            assert "Invalid Agent-Session format" in stderr
+
+
+class TestDecisionLogValidation:
+    """Tests for decision-log.jsonl validation in workspace_conventions (SYS1-010 / REQ-TEL-001)."""
+
+    @staticmethod
+    def _decision_record(**overrides):
+        record = {
+            "ts": "2026-12-02T12:05:12Z",
+            "branch": "feat/system-one",
+            "task-id": "BUILD-001",
+            "workflow": "build",
+            "gate": "tasks-review",
+            "provider": "openrouter",
+            "model": "typesafe/jev-latest",
+            "tokens-in": 412,
+            "tokens-out": 68,
+            "spend-usd": 0.0003,
+            "latency-ms": 385,
+            "confidence": 0.94,
+            "http-status": 200,
+            "outcome": "short-circuit",
+        }
+        record.update(overrides)
+        return record
+
+    def test_decision_log_should_pass_all_valid_outcomes_when_kebab_case_schema_complete(
+        self, tmp_path
+    ):
+        """decision-log.jsonl accepts all 6 valid outcomes while preserving session-log.jsonl validation."""
+        # Given artefacts/build/metrics/decision-log.jsonl covering every valid outcome and a session-log.jsonl
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        records = [
+            self._decision_record(outcome="short-circuit", confidence=0.94, **{"http-status": 200}),
+            self._decision_record(outcome="narrow", confidence=0.82, **{"http-status": None}),
+            self._decision_record(outcome="escalate", confidence=0.45, **{"http-status": 200}),
+            self._decision_record(outcome="pass", confidence=1.0, **{"http-status": 200}),
+            self._decision_record(outcome="block", confidence=0.0, **{"http-status": 200}),
+            self._decision_record(
+                outcome="degraded",
+                confidence=None,
+                **{"spend-usd": 0.0, "http-status": 402},
+            ),
+        ]
+        decision_log.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+        session_log = metrics_dir / "session-log.jsonl"
+        session_log.write_text(
+            json.dumps(
+                {
+                    "ts": "2026-12-02T12:00:00Z",
+                    "task": "SYS1-010",
+                    "agent": "harness-analyst",
+                    "event": "start",
+                    "tokens": {"in": 100, "out": 20, "source": "api_response"},
+                }
+            )
+            + "\n"
+        )
+
+        # When validating both metrics files
+        decision_errors = validate_metrics_file(decision_log)
+        session_errors = validate_metrics_file(session_log)
+
+        # Then both decision-log.jsonl and session-log.jsonl pass with zero errors
+        assert decision_errors == [], f"Expected no decision-log errors, got: {decision_errors}"
+        assert session_errors == [], f"Expected no session-log errors, got: {session_errors}"
+
+    def test_decision_log_should_pass_via_cli_metrics_and_autodetect_when_valid(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """CLI metrics subcommand and bare path auto-detection accept valid decision-log.jsonl."""
+        # Given a valid decision-log.jsonl under artefacts/build/metrics/
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        decision_log.write_text(json.dumps(self._decision_record()) + "\n")
+        monkeypatch.chdir(tmp_path)
+
+        # When validating via explicit 'metrics' subcommand and bare path auto-detect
+        monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "metrics", str(decision_log)])
+        explicit_code = workspace_conventions_main()
+        capsys.readouterr()
+
+        monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", str(decision_log)])
+        autodetect_code = workspace_conventions_main()
+        capsys.readouterr()
+
+        # Then both CLI invocations exit 0
+        assert explicit_code == 0
+        assert autodetect_code == 0
+
+    def test_decision_log_should_reject_missing_required_field_when_kebab_case_field_omitted(
+        self, tmp_path
+    ):
+        """Missing any required 14-field kebab-case property fails with the field named."""
+        # Given decision-log.jsonl files each missing one required kebab-case field
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        for omitted in ("spend-usd", "task-id", "outcome"):
+            record = self._decision_record()
+            del record[omitted]
+            decision_log.write_text(json.dumps(record) + "\n")
+
+            # When validating the incomplete decision-log.jsonl
+            errors = validate_metrics_file(decision_log)
+
+            # Then validation fails and reports the missing kebab-case field
+            assert any(omitted in e for e in errors), (
+                f"Expected error mentioning missing field '{omitted}', got: {errors}"
+            )
+
+    def test_decision_log_should_reject_invalid_outcome_when_not_in_allowed_enum(self, tmp_path):
+        """An outcome outside short-circuit/narrow/escalate/pass/block/degraded is rejected."""
+        # Given a decision-log.jsonl record with an invalid outcome value
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        decision_log.write_text(json.dumps(self._decision_record(outcome="approved")) + "\n")
+
+        # When validating decision-log.jsonl
+        errors = validate_metrics_file(decision_log)
+
+        # Then validation fails mentioning 'outcome'
+        assert any("outcome" in e.lower() for e in errors), (
+            f"Expected error mentioning invalid outcome, got: {errors}"
+        )
+
+    def test_decision_log_should_reject_invalid_confidence_when_out_of_range_or_null_non_degraded(
+        self, tmp_path
+    ):
+        """Confidence must be within [0.0, 1.0], or null only when outcome is degraded."""
+        # Given records with out-of-range confidence and null confidence on a non-degraded record
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        for bad_record in (
+            self._decision_record(confidence=1.5),
+            self._decision_record(confidence=-0.1),
+            self._decision_record(outcome="pass", confidence=None),
+        ):
+            decision_log.write_text(json.dumps(bad_record) + "\n")
+
+            # When validating decision-log.jsonl
+            errors = validate_metrics_file(decision_log)
+
+            # Then validation fails mentioning 'confidence'
+            assert any("confidence" in e.lower() for e in errors), (
+                f"Expected error mentioning confidence for {bad_record}, got: {errors}"
+            )
+
+    def test_decision_log_should_reject_invalid_timestamp_and_non_numeric_counts_when_malformed(
+        self, tmp_path
+    ):
+        """Malformed ISO 8601 UTC timestamps and non-numeric token/spend fields are rejected."""
+        # Given records with a non-UTC timestamp and non-numeric tokens-in / spend-usd values
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        decision_log.write_text(
+            json.dumps(self._decision_record(ts="2026-12-02 12:05:12")) + "\n"
+        )
+        # When validating the bad timestamp record
+        ts_errors = validate_metrics_file(decision_log)
+        # Then an error mentioning timestamp / ts is returned
+        assert any("timestamp" in e.lower() or "'ts'" in e for e in ts_errors), (
+            f"Expected timestamp error, got: {ts_errors}"
+        )
+
+        decision_log.write_text(
+            json.dumps(self._decision_record(**{"tokens-in": "many", "spend-usd": "free"})) + "\n"
+        )
+        # When validating non-numeric token/spend fields
+        num_errors = validate_metrics_file(decision_log)
+        # Then errors mention the non-numeric fields
+        assert any("tokens-in" in e for e in num_errors), (
+            f"Expected tokens-in error, got: {num_errors}"
+        )
+        assert any("spend-usd" in e for e in num_errors), (
+            f"Expected spend-usd error, got: {num_errors}"
+        )

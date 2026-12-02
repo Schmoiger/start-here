@@ -66,8 +66,9 @@ Agent-Session: tool=<tool> model=<model> agents=<agent-ids>
 | dispatch | Orchestrator | Who initiated the task | dispatch=orchestrator, dispatch=human |
 | interactions | Orchestrator | Total human messages across orchestrator + subagent | interactions=0 |
 | approvals | Orchestrator | Total tool/action approvals across orchestrator + subagent | approvals=2 |
+| decisions | prepare-commit-msg hook (`decision-log.jsonl`) — do not hand-write | Optional `Sys1` call count, USD spend, and degradation flag (`decisions=<calls>/$<usd>[/degraded]`); omitted when 0 calls | decisions=14/$0.004, decisions=3/$0.001/degraded |
 
-`tool=`, `model=`, and `tokens=` are populated automatically by the `prepare-commit-msg` hook from runtime telemetry — do not include them manually. Hand-written values the `commit-msg` validator cannot corroborate against the runtime session are rejected.
+`tool=`, `model=`, `tokens=`, and `decisions=` are populated automatically by the `prepare-commit-msg` hook from runtime telemetry and `artefacts/build/metrics/decision-log.jsonl` — do not include them manually. Hand-written `tool=`/`model=` values the `commit-msg` validator cannot corroborate against the runtime session are rejected, and `decisions=` is omitted automatically when zero `Sys1` calls occurred since the previous commit.
 
 **Counting rule**: `interactions` and `approvals` measure the **total human cost** for the task. The orchestrator sums its own human touchpoints (e.g. asking the human about the task, getting tool approvals for the commit) plus the subagent's. `dispatch=orchestrator` with `interactions=0 approvals=0` means nobody needed a human for anything.
 
@@ -101,7 +102,7 @@ Agent-Session: tool=cursor model=sonnet agents=python-coder duration=32m dispatc
 
 Co-Authored-By: Cursor <cursor@cursor.com>
 ```
-The hook appends `tokens=8.2K/5.1K` (or `tokens=3.59M/7.4K` for sessions with ≥1M input tokens) to the Agent-Session line at commit time.
+The hook appends `tokens=8.2K/5.1K` (or `tokens=3.59M/7.4K` for sessions with ≥1M input tokens) to the Agent-Session line at commit time. When System-One (`Sys1`) decisions were logged to `artefacts/build/metrics/decision-log.jsonl` since the prior commit, the hook also appends `decisions=14/$0.004` (or `decisions=3/$0.001/degraded` if any decision in the delta had `outcome="degraded"`).
 
 ### Multi-Task with Review
 
@@ -164,8 +165,10 @@ pattern = (
     r'(?: interactions=(\d+))?'
     r'(?: approvals=(\d+))?'
     r'(?: tokens=([\d.]+[kKmM]?)/([\d.]+[kKmM]?))?'
+    r'(?: decisions=(\d+)/\$(\d+(?:\.\d{1,6})?)(/degraded)?)?'
 )
 match = re.search(pattern, line)
 # match.group(1)=tool, (2)=model, (3)=agents, (4)=duration,
-# (5)=dispatch, (6)=interactions, (7)=approvals, (8)=tokens_in, (9)=tokens_out
+# (5)=dispatch, (6)=interactions, (7)=approvals, (8)=tokens_in, (9)=tokens_out,
+# (10)=decision_calls, (11)=decision_spend_usd, (12)=decision_degraded
 ```

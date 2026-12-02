@@ -768,18 +768,108 @@ def _set_trailer_field(line: str, key: str, value: str) -> str:
     return line.rstrip() + f" {key}={value}"
 
 
+def extract_decision_delta(repo_root: str) -> Tuple[Optional[str], dict[str, Any]]:
+    """Extract incremental System-One decision count and USD spend since last watermark.
+
+    Reads `.git/.decisions-watermark.json` and scans any bytes appended to
+    `artefacts/build/metrics/decision-log.jsonl` since the stored `byte_offset`.
+    Resets `byte_offset` to 0 if the log was truncated (`file_size < byte_offset`).
+    Returns `(None, new_watermark)` when the log is missing or has zero new records.
+    """
+    wm_path = os.path.join(repo_root, ".git", ".decisions-watermark.json")
+    wm = read_watermark(wm_path)
+    raw_offset = wm.get("byte_offset", 0)
+    byte_offset = (
+        raw_offset
+        if isinstance(raw_offset, int) and not isinstance(raw_offset, bool) and raw_offset >= 0
+        else 0
+    )
+
+    log_path = os.path.join(repo_root, "artefacts", "build", "metrics", "decision-log.jsonl")
+    if not os.path.isfile(log_path):
+        return None, {"byte_offset": 0, "file_size": 0}
+
+    try:
+        file_size = os.path.getsize(log_path)
+    except OSError:
+        return None, {"byte_offset": 0, "file_size": 0}
+
+    if file_size < byte_offset:
+        byte_offset = 0
+
+    if file_size == byte_offset:
+        return None, {"byte_offset": byte_offset, "file_size": file_size}
+
+    calls = 0
+    total_spend = 0.0
+    any_degraded = False
+    new_offset = byte_offset
+
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(byte_offset)
+            raw = f.read()
+            new_offset = f.tell()
+    except OSError:
+        return None, {"byte_offset": byte_offset, "file_size": file_size}
+
+    for raw_line in raw.decode("utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        calls += 1
+        spend = rec.get("spend-usd", 0.0)
+        if isinstance(spend, (int, float)) and not isinstance(spend, bool):
+            total_spend += float(spend)
+        if rec.get("outcome") == "degraded":
+            any_degraded = True
+
+    new_watermark = {"byte_offset": new_offset, "file_size": file_size}
+    if calls == 0:
+        return None, new_watermark
+
+    usd_str = f"{total_spend:.4f}" if 0 < total_spend < 0.001 else f"{total_spend:.3f}"
+    suffix = "/degraded" if any_degraded else ""
+    return f"decisions={calls}/${usd_str}{suffix}", new_watermark
+
+
+def _persist_decision_watermark(
+    repo_root: str,
+    decision_str: Optional[str],
+    decision_watermark: dict[str, Any],
+) -> None:
+    """Persist `.git/.decisions-watermark.json` when new decisions or log changes exist."""
+    decisions_wm_path = os.path.join(repo_root, ".git", ".decisions-watermark.json")
+    decisions_log_path = os.path.join(
+        repo_root, "artefacts", "build", "metrics", "decision-log.jsonl"
+    )
+    if decision_str or (
+        os.path.isfile(decisions_log_path)
+        and decision_watermark != read_watermark(decisions_wm_path)
+    ):
+        write_watermark(decisions_wm_path, decision_watermark)
+
+
 def update_commit_message(
     msg_file: str,
     token_str: Optional[str],
     tool: Optional[str] = None,
     model: Optional[str] = None,
     runtime: Optional[str] = None,
+    decision_str: Optional[str] = None,
 ) -> bool:
-    """Inject or update runtime-verified tool=/model=/tokens= on the Agent-Session line.
+    """Inject or update runtime-verified tool=/model=/tokens=/decisions= on Agent-Session.
 
     Hand-written tool=/model= values that runtime telemetry can corroborate are
     overwritten with the surviving values; a null token_str removes a stale
-    tokens= so the trailer never claims usage the runtime did not record.
+    tokens= and a null decision_str removes a stale decisions= so the trailer
+    never claims usage the runtime did not record.
 
     When a runtime is detected and no Co-Authored-By trailer exists, one is
     appended (the validator requires it for agent commits).
@@ -800,14 +890,14 @@ def update_commit_message(
     for i, line in enumerate(lines):
         if line.startswith("Agent-Session:"):
             if tool:
-                lines[i] = _set_trailer_field(line, "tool", tool)
+                lines[i] = _set_trailer_field(lines[i], "tool", tool)
             if model:
                 lines[i] = _set_trailer_field(lines[i], "model", model)
-            if token_str:
-                value = token_str.removeprefix("tokens=")
-                lines[i] = _set_trailer_field(lines[i], "tokens", value)
-            elif re.search(r"\btokens=\S+", lines[i]):
-                lines[i] = re.sub(r"\s+tokens=\S+", "", lines[i])
+            for key, raw_val in (("tokens", token_str), ("decisions", decision_str)):
+                if raw_val:
+                    lines[i] = _set_trailer_field(lines[i], key, raw_val.removeprefix(f"{key}="))
+                elif re.search(rf"\b{key}=\S+", lines[i]):
+                    lines[i] = re.sub(rf"\s+{key}=\S+", "", lines[i])
             updated = True
             agent_idx = i
             break
@@ -870,11 +960,17 @@ def main() -> None:
     current_watermark = read_watermark(watermark_file)
 
     result = extractor.extract_delta(repo_root, current_watermark)
+    decision_str, decision_watermark = extract_decision_delta(repo_root)
 
     if result.error:
         # Emit warning to stderr and record transparent error trailer in commit message
         sys.stderr.write(f"[prepare-commit-msg] Warning: {result.error}\n")
-        update_commit_message(msg_file, f"tokens=error({result.error})")
+        update_commit_message(
+            msg_file,
+            f"tokens=error({result.error})",
+            decision_str=decision_str,
+        )
+        _persist_decision_watermark(repo_root, decision_str, decision_watermark)
         sys.exit(0)
 
     # Populate runtime-verified tool=, model=, and (when consumed) tokens=.
@@ -888,12 +984,15 @@ def main() -> None:
         tool=extractor.name,
         model=short_model(result.model),
         runtime=extractor.name,
+        decision_str=decision_str,
     )
 
     # Persist watermark updates for next commit
     if token_str and result.watermark_updates:
         current_watermark.update(result.watermark_updates)
         write_watermark(watermark_file, current_watermark)
+
+    _persist_decision_watermark(repo_root, decision_str, decision_watermark)
 
 
 if __name__ == "__main__":

@@ -17,9 +17,9 @@ The micro lens of `@harness-analyst` (`context/agents/harness-analyst.md`). It a
 ## Model Intent & Telemetry Lookup Table (LUT)
 
 Consult **{project-root}/context/models.yaml** for:
-- Abstract intent tiers (`small`, `medium`, `large`) and their provider model mappings (Anthropic Claude, Google Gemini, OpenAI Codex)
-- Guidelines for token budgets and typical tasks per tier
-- Runtime-specific telemetry sources (Git trailers, Claude JSONL & Managed Agents Dreams, Antigravity transcripts)
+- Abstract intent tiers (`decision`, `small`, `medium`, `large`, `thinking`) and their provider model mappings (TypeSafe Jev / OpenRouter, Anthropic Claude, Google Gemini, OpenAI Codex, DeepSeek)
+- Guidelines for token budgets and typical tasks per tier (including `tiers.decision.gates` thresholds and `Sys0` `protected-paths`)
+- Runtime-specific telemetry sources (Git `Agent-Session:` trailers including `tokens=` and `decisions=`, Claude JSONL & Managed Agents Dreams, Antigravity transcripts, Cline sessions, and `artefacts/build/metrics/decision-log.jsonl`)
 
 ---
 
@@ -58,26 +58,55 @@ Evaluate agent executions through six core lenses:
 
 ---
 
+## Sys1 Decision Engine ROI
+
+Audit the cost-effectiveness and reliability of System-One (`Sys1`) decision calls against the `Sys2` subagent work they prevent (`REQ-TEL-004`, `ADR-006`).
+
+### 1. Data Sources & Trailer Reconciliation
+
+- **Decision log**: `artefacts/build/metrics/decision-log.jsonl` — append-only `kebab-case` JSONL written exclusively by `context/scripts/decisions/telemetry.py` (`context/templates/logging-template.md` §3). Captures `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, and `outcome` (`short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
+- **Commit trailers**: `Agent-Session:` `decisions=<calls>/$<usd>[/degraded]` injected by `context/scripts/prepare-commit-msg.py` from `.git/.decisions-watermark.json` (`0` calls omits the field).
+- **Reconciliation**: Sum `calls`, USD spend, and `/degraded` flags across commit `decisions=` trailers over the target range and compare against `decision-log.jsonl` for the same `branch` / `task-id` window. Flag unwatermarked deltas (records in `decision-log.jsonl` absent from commit trailers) and any `degraded` calls missing a matching `Decision-Mode Status & Rationale` note in `artefacts/build/HANDOFF.md` (`ADR-003`, `ADR-004`).
+
+### 2. ROI & Reliability Metrics
+
+- **API spend vs avoided `Sys2` spawns**: Group `decision-log.jsonl` by `gate` and `provider`/`model`. Count `short-circuit` and `narrow` outcomes, estimate avoided `Sys2` subagent spawns and avoided `Sys2` tokens from baseline `Agent-Session:` `tokens=` and `context/models.yaml` tier budgets, and compute net USD ROI (`estimated_avoided_sys2_usd - sys1_spend_usd`).
+- **Degraded rate**: Calculate `degraded_calls / total_calls` broken down by `http-status` and `fault-code`. Highlight consecutive hard faults (`HTTP 401`, `HTTP 402`, `invalid-schema`) and measure the fallback `Sys2` token cost incurred when `Sys1` fails open.
+- **Latency & token discipline**: Report median (`p50`) and tail (`p95`) `latency-ms`, verify `tokens-in + tokens-out` stays within `tiers.decision.max-total-tokens` (`1000` in `context/models.yaml`), and check whether `Sys0` `protected-paths` escalations dominate `escalate` outcomes.
+
+### 3. Sys1 Decision Engine ROI Table
+
+| Gate | Sys1 Calls | Short-Circuit / Narrow | Degraded (%) | Sys1 Tokens (In / Out) | Sys1 Spend (USD) | Avoided Sys2 Spawns | Avoided Sys2 Tokens (Est.) | Net ROI (USD) |
+|------|------------|------------------------|--------------|------------------------|------------------|---------------------|----------------------------|---------------|
+| `tasks-review` | N | N / N | X% | XK / XK | $0.00X | N | XK | +$X.XX |
+| `prune` | N | N / - | X% | XK / XK | $0.00X | N | XK | +$X.XX |
+| `fitness` | N | N / - | X% | XK / XK | $0.00X | N | XK | +$X.XX |
+| `triage` | N | N / - | X% | XK / XK | $0.00X | N | XK | +$X.XX |
+
+---
+
 ## Audit Workflow
 
 1. Read the agent definition `context/agents/harness-analyst.md` and all required standards.
-2. Read `context/models.yaml` to load model intent mappings and runtime telemetry paths.
-3. Parse git log for `Agent-Session:` trailers over the target commit range or sprint.
-4. If available, inspect platform-specific session traces (Claude JSONL, Dreams, Antigravity transcripts).
-5. Cross-reference actual token consumption against task estimates in `tasks*.md`.
-6. Calculate core metrics:
-   - Total token spend (Input vs Output).
+2. Read `context/models.yaml` to load model intent mappings, `tiers.decision` thresholds, and runtime telemetry paths.
+3. Parse git log for `Agent-Session:` trailers (including `tokens=` and `decisions=`) over the target commit range or sprint.
+4. Load `artefacts/build/metrics/decision-log.jsonl` (if present) and reconcile `Sys1` calls, USD spend, and `/degraded` markers against commit `decisions=` trailers.
+5. If available, inspect platform-specific session traces (Claude JSONL, Dreams, Antigravity transcripts, Cline sessions).
+6. Cross-reference actual token consumption against task estimates in `tasks*.md`.
+7. Calculate core metrics:
+   - Total token spend (Input vs Output) and `Sys1` API USD spend.
    - Cost distribution by agent role and workflow phase.
    - Autonomy rate (% zero-interaction commits).
    - Rework and churn token overhead.
    - Model tiering alignment (violations of `small`/`medium`/`large` guidance).
-7. Synthesise concrete, actionable interventions:
+   - `Sys1` Decision Engine ROI (avoided `Sys2` spawns/tokens vs `decision-log.jsonl` spend) and degraded rate.
+8. Synthesise concrete, actionable interventions:
    - Specific prompt templates to trim.
    - Rules to clarify or promote to pre-commit checks.
-   - Model tier adjustments for subagent dispatch.
+   - Model tier adjustments for subagent dispatch or `tiers.decision.gates` threshold tuning.
    - File reading patterns to replace with targeted slices or grep.
-8. Produce `{project-root}/artefacts/build/tokenomics-report.md`.
-9. Report findings back to the orchestrator.
+9. Produce `{project-root}/artefacts/build/tokenomics-report.md`.
+10. Report findings back to the orchestrator.
 
 ---
 
@@ -102,6 +131,7 @@ Write the report to: `{project-root}/artefacts/build/tokenomics-report.md`
 - **Autonomy Rate**: X% (commits with 0 human interactions)
 - **Rework & Churn Waste**: Estimated X K tokens (X% of total spend)
 - **Model Tiering Alignment**: X% compliance with `context/models.yaml`
+- **Sys1 Decision Engine**: N calls ($X.XXX spend, X% degraded) saving est. X K `Sys2` tokens (Net ROI: +$X.XX)
 
 ---
 
@@ -112,6 +142,15 @@ Write the report to: `{project-root}/artefacts/build/tokenomics-report.md`
 | @python-coder | N | medium / Sonnet | 45K / 2.1K | 85% | 10% | Optimal |
 | @ui-tester | N | small / Haiku | 18K / 0.8K | 95% | 5% | Optimal |
 | @tech-lead | N | medium / Sonnet | 62K / 1.5K | 100% | 0% | Optimal |
+
+### 2a. Sys1 Decision Engine ROI
+
+| Gate | Sys1 Calls | Short-Circuit / Narrow | Degraded (%) | Sys1 Tokens (In / Out) | Sys1 Spend (USD) | Avoided Sys2 Spawns | Avoided Sys2 Tokens (Est.) | Net ROI (USD) |
+|------|------------|------------------------|--------------|------------------------|------------------|---------------------|----------------------------|---------------|
+| `tasks-review` | N | N / N | X% | XK / XK | $0.00X | N | XK | +$X.XX |
+
+- **Trailer Reconciliation**: [Match / discrepancy count between `decision-log.jsonl` and `Agent-Session:` `decisions=` trailers]
+- **Degraded Breakdown**: [Summary of `http-status` / `fault-code` occurrences and `HANDOFF.md` rationale verification]
 
 ---
 
