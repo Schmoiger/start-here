@@ -1451,8 +1451,8 @@ class TestDecisionsTrailer:
         """Canonical Agent-Session trailers accept optional decisions= and remain backwards-compatible."""
         # Given canonical Agent-Session lines with healthy, degraded, and omitted decisions= fields
         valid_trailers = [
-            "Agent-Session: tool=cursor model=sonnet agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=1 tokens=8.2K/5.1K decisions=14/$0.004",
-            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K decisions=3/$0.001/degraded",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=1 tokens=8.2K/5.1K decisions=14/5.6K/840/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K decisions=3/1.2K/180/$0.001/degraded",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.0003",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
         ]
@@ -1469,7 +1469,8 @@ class TestDecisionsTrailer:
         """Hook-appended Agent-Session trailers accept optional decisions= with or without /degraded."""
         # Given hook-appended Agent-Session lines with healthy, degraded, and omitted decisions=
         hook_trailers = [
-            "Agent-Session: agents=python-coder dispatch=human interactions=2 approvals=0 tool=cursor model=sonnet tokens=35.01M/47.2K decisions=14/$0.004",
+            "Agent-Session: agents=python-coder dispatch=human interactions=2 approvals=0 tool=cursor model=sonnet tokens=35.01M/47.2K decisions=14/5.6K/840/$0.004",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=3/1.2K/180/$0.001/degraded",
             "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=3/$0.001/degraded",
             "Agent-Session: agents=python-coder tool=cursor model=sonnet tokens=35.01M/47.2K",
         ]
@@ -1488,13 +1489,15 @@ class TestDecisionsTrailer:
         """CLI commit-msg subcommand accepts valid/omitted decisions= and rejects malformed tokens."""
         # Given commit message files with valid, omitted, and malformed decisions= tokens
         valid_cases = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/5.6K/840/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=3/1.2K/180/$0.001/degraded",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004",
-            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=3/$0.001/degraded",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
         ]
         malformed_cases = [
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=bad",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/1.2K/$0.004",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=abc/$0.004",
             "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004/other",
             "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=bad",

@@ -200,7 +200,7 @@ System-One (`Sys1`) decision spend and reliability are recorded alongside `Sys2`
 
 1. **Per-call log**: `context/scripts/decisions/telemetry.py` (invoked only by `decide.py`) appends one immutable `kebab-case` JSON record per `Sys1` call to `artefacts/build/metrics/decision-log.jsonl` (`context/templates/logging-template.md` §3).
 2. **Watermarked commit rollup**: At commit time, `context/scripts/prepare-commit-msg.py` reads `.git/.decisions-watermark.json` (`byte_offset`, `file_size`), scans new lines in `decision-log.jsonl`, sums `calls` and `spend-usd` (formatted to 3 decimal places, or 4 when `0 < spend < 0.001`), and flags `/degraded` if any record has `outcome="degraded"`.
-3. **Trailer injection**: When `calls > 0`, the hook appends `decisions=<calls>/$<usd>[/degraded]` (for example `decisions=14/$0.004` or `decisions=3/$0.001/degraded`) to the `Agent-Session:` line; when `0` calls occurred, `decisions=` is omitted automatically.
+3. **Trailer injection**: When `calls > 0`, the hook appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` (for example `decisions=14/5.6K/840/$0.004` or `decisions=3/1.2K/180/$0.001/degraded`) to the `Agent-Session:` line; when `0` calls occurred, `decisions=` is omitted automatically.
 4. **Validation**: `context/scripts/validators/workspace_conventions.py` validates both the optional `decisions=` trailer field (`commit-msg`) and `decision-log.jsonl` entries (`metrics`).
 
 **What the numbers mean**: input tokens are everything sent to the model (prompt, context, tool results); output tokens are everything generated (responses, tool calls, code). Input is typically much larger because agents read heavily to produce concise output.
@@ -208,7 +208,7 @@ System-One (`Sys1`) decision spend and reliability are recorded alongside `Sys2`
 **Commit message format**: agents author their role and task context, the orchestrator adds runtime orchestration fields, and the `prepare-commit-msg` hook injects runtime-verified `tool=`, `model=`, `tokens=`, and optional `decisions=`:
 
 ```
-Agent-Session: tool=claude-code model=opus agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=2 tokens=245.3K/18.7K decisions=14/$0.004
+Agent-Session: tool=claude-code model=opus agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=2 tokens=245.3K/18.7K decisions=14/5.6K/840/$0.004
                ^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^
                hook-verified runtime     agent + orchestrator metadata                                                     injected by hook   optional Sys1 rollup
 ```

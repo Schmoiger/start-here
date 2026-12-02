@@ -78,7 +78,7 @@ uv run python context/scripts/decisions/decide.py evaluate \
 | `escalate-ide` | Run the full `Sys2` check or review panel. Record outcome and any `matched_protected_paths` in `HANDOFF.md`. |
 | `advisory-warn` | Do not block `git commit`; review the warning in `Sys2` before finalising. |
 
-- **Expect**: Every `gate: true` phase ends with an explicit verdict, and `prepare-commit-msg.py` rolls up `decisions=<calls>/$<usd>[/degraded]` into the commit `Agent-Session:` trailer automatically.
+- **Expect**: Every `gate: true` phase ends with an explicit verdict, and `prepare-commit-msg.py` rolls up `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` into the commit `Agent-Session:` trailer automatically.
 
 ---
 

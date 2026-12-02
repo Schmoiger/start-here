@@ -746,8 +746,8 @@ def test_decisions_watermark_should_sum_delta_calls_and_spend_when_new_records_e
     assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
     decision_str, new_watermark = extract_decision_delta(str(repo))
 
-    # Then only the 3 new records are aggregated and the returned offset reaches EOF
-    assert decision_str == "decisions=3/$0.004"
+    # Then only the 3 new records are aggregated (3 * 400 in = 1.2K, 3 * 60 out = 180)
+    assert decision_str == "decisions=3/1.2K/180/$0.004"
     assert new_watermark["byte_offset"] == log_path.stat().st_size
     assert new_watermark["file_size"] == log_path.stat().st_size
 
@@ -770,8 +770,8 @@ def test_decisions_watermark_should_append_degraded_when_delta_contains_degraded
     assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
     decision_str, new_watermark = extract_decision_delta(str(repo))
 
-    # Then the trailer formats sub-mill spend to 4 decimals with /degraded
-    assert decision_str == "decisions=2/$0.0005/degraded"
+    # Then the trailer formats tokens and sub-mill spend to 4 decimals with /degraded
+    assert decision_str == "decisions=2/800/120/$0.0005/degraded"
     assert new_watermark["byte_offset"] == log_path.stat().st_size
 
 
@@ -829,7 +829,7 @@ def test_decisions_watermark_should_reset_offset_to_zero_when_log_truncated(tmp_
     decision_str, new_watermark = extract_decision_delta(str(repo))
 
     # Then it reads from offset 0 and reports the full new file
-    assert decision_str == "decisions=2/$0.004"
+    assert decision_str == "decisions=2/800/120/$0.004"
     assert new_watermark["byte_offset"] == log_path.stat().st_size
 
 
@@ -852,13 +852,13 @@ def test_decisions_watermark_should_inject_and_strip_trailer_when_updating_commi
         "tokens=1.0K/200",
         tool="cline",
         model="deepseek-v4-flash-0731",
-        decision_str="decisions=3/$0.004",
+        decision_str="decisions=3/1.2K/180/$0.004",
     )
 
-    # Then Agent-Session contains decisions=3/$0.004
+    # Then Agent-Session contains decisions=3/1.2K/180/$0.004
     assert updated is True
     content = msg.read_text(encoding="utf-8")
-    assert "decisions=3/$0.004" in content
+    assert "decisions=3/1.2K/180/$0.004" in content
 
     # When update_commit_message is subsequently called with decision_str=None
     stripped = update_commit_message(
@@ -931,8 +931,8 @@ def test_decisions_watermark_should_update_watermark_and_omit_second_commit_when
     monkeypatch.setattr(sys, "argv", ["prepare-commit-msg.py", str(msg1)])
     _mod.main()
 
-    # Then decisions=3/$0.004 is injected and .git/.decisions-watermark.json advances to EOF
-    assert "decisions=3/$0.004" in msg1.read_text(encoding="utf-8")
+    # Then decisions=3/1.2K/180/$0.004 is injected and .git/.decisions-watermark.json advances to EOF
+    assert "decisions=3/1.2K/180/$0.004" in msg1.read_text(encoding="utf-8")
     wm_path = repo / ".git" / ".decisions-watermark.json"
     assert wm_path.exists()
     wm_data = json.loads(wm_path.read_text(encoding="utf-8"))

@@ -117,7 +117,7 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+interactions=\d+)?"
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
-    r"(?:\s+decisions=\d+/\$\d+(?:\.\d+)?(?:/degraded)?)?"
+    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
     # Hook-appended form: prepare-commit-msg appends tool=, model=, tokens=,
     # and optional decisions= to a trailer authored without them (hook-owned fields).
@@ -128,7 +128,7 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tool=[a-z0-9-]+)(?:\s+model=[a-z0-9.-]+)"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
-    r"(?:\s+decisions=\d+/\$\d+(?:\.\d+)?(?:/degraded)?)?"
+    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r")$"
 )
 TOOL_FIELD_PATTERN = re.compile(r"\btool=([a-z0-9-]+)")
@@ -276,7 +276,7 @@ def validate_commit_message(msg: str, repo_root: str | None = None) -> tuple[boo
                     f"Invalid Agent-Session format: {line}\n"
                     "Expected: Agent-Session: tool=<tool> model=<model> agents=<agents>"
                     " [duration=45m] [dispatch=orchestrator] [interactions=0] [approvals=2]"
-                    " [tokens=8.2K/5.1K] [decisions=14/$0.004]\n"
+                    " [tokens=8.2K/5.1K] [decisions=14/5.6K/840/$0.004]\n"
                     "Triplet: tool, model, agents from context/agents"
                 )
             tool_m = TOOL_FIELD_PATTERN.search(line)

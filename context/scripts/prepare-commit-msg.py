@@ -801,6 +801,8 @@ def extract_decision_delta(repo_root: str) -> Tuple[Optional[str], dict[str, Any
         return None, {"byte_offset": byte_offset, "file_size": file_size}
 
     calls = 0
+    total_tokens_in = 0
+    total_tokens_out = 0
     total_spend = 0.0
     any_degraded = False
     new_offset = byte_offset
@@ -824,6 +826,12 @@ def extract_decision_delta(repo_root: str) -> Tuple[Optional[str], dict[str, Any
         if not isinstance(rec, dict):
             continue
         calls += 1
+        t_in = rec.get("tokens-in", 0)
+        if isinstance(t_in, int) and not isinstance(t_in, bool) and t_in > 0:
+            total_tokens_in += t_in
+        t_out = rec.get("tokens-out", 0)
+        if isinstance(t_out, int) and not isinstance(t_out, bool) and t_out > 0:
+            total_tokens_out += t_out
         spend = rec.get("spend-usd", 0.0)
         if isinstance(spend, (int, float)) and not isinstance(spend, bool):
             total_spend += float(spend)
@@ -836,7 +844,9 @@ def extract_decision_delta(repo_root: str) -> Tuple[Optional[str], dict[str, Any
 
     usd_str = f"{total_spend:.4f}" if 0 < total_spend < 0.001 else f"{total_spend:.3f}"
     suffix = "/degraded" if any_degraded else ""
-    return f"decisions={calls}/${usd_str}{suffix}", new_watermark
+    in_str = format_tokens(total_tokens_in)
+    out_str = format_tokens(total_tokens_out)
+    return f"decisions={calls}/{in_str}/{out_str}/${usd_str}{suffix}", new_watermark
 
 
 def _persist_decision_watermark(
