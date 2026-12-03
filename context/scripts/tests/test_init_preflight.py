@@ -179,6 +179,13 @@ def _create_isolated_workspace(
     dec_dir.mkdir(parents=True, exist_ok=True)
     (dec_dir / "decide.py").write_text(STUB_DECIDE_PY, encoding="utf-8")
 
+    # Stub git-subrepo on PATH so CI runners without git-subrepo installed pass Step 1 pre-flight
+    stub_bin = tmp_path / ".test-bin"
+    stub_bin.mkdir(parents=True, exist_ok=True)
+    git_subrepo_stub = stub_bin / "git-subrepo"
+    git_subrepo_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    git_subrepo_stub.chmod(0o755)
+
     if existing_agent_targets is not None:
         (tmp_path / ".agent-targets").write_text(existing_agent_targets, encoding="utf-8")
 
@@ -193,11 +200,17 @@ def _create_isolated_workspace(
     return tmp_path
 
 
-def _clean_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
+def _clean_env(
+    overrides: dict[str, str] | None = None,
+    *,
+    stub_bin: Path | None = None,
+) -> dict[str, str]:
     env = os.environ.copy()
     env.pop("OPENROUTER_API_KEY", None)
     env.pop("OPENROUTER_PREFLIGHT_URL", None)
     env.pop("VIRTUAL_ENV", None)
+    if stub_bin is not None:
+        env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
     if overrides:
         env.update(overrides)
     return env
@@ -212,7 +225,7 @@ def _run_init(
     return subprocess.run(
         ["bash", str(workspace / "init.sh"), *args],
         cwd=workspace,
-        env=_clean_env(env_overrides),
+        env=_clean_env(env_overrides, stub_bin=workspace / ".test-bin"),
         capture_output=True,
         text=True,
         timeout=30,
@@ -231,7 +244,7 @@ def _run_init_interactive(
     proc = subprocess.Popen(
         ["bash", str(workspace / "init.sh"), *args],
         cwd=workspace,
-        env=_clean_env(env_overrides),
+        env=_clean_env(env_overrides, stub_bin=workspace / ".test-bin"),
         stdin=slave_fd,
         stdout=slave_fd,
         stderr=slave_fd,
