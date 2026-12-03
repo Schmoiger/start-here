@@ -229,7 +229,7 @@ def test_telemetry_should_redact_secrets_and_preserve_fault_fields_when_degraded
     # Given a degraded record containing an upstream API key in the error message
     from context.scripts.decisions import telemetry
 
-    secret = "sk-or-v1-secret-test-key-987654"
+    sentinel = "sk-or-v1-dummy-test-value-987654"
 
     # When append_record logs the degraded event with optional fault_code and error
     telemetry.append_record(
@@ -248,20 +248,20 @@ def test_telemetry_should_redact_secrets_and_preserve_fault_fields_when_degraded
         outcome="degraded",
         http_status=401,
         fault_code="auth-error",
-        error=f"Unauthorized for token {secret}",
-        secrets=[secret],
+        error=f"Unauthorized for value {sentinel}",
+        secrets=[sentinel],
     )
 
-    # Then the JSONL line preserves fault metadata while redacting every secret character
+    # Then the JSONL line preserves fault metadata while redacting every sentinel character
     log_path = tmp_repo / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
     raw_text = log_path.read_text()
-    assert secret not in raw_text
+    assert sentinel not in raw_text
     rec = json.loads(raw_text.strip())
     assert rec["outcome"] == "degraded"
     assert rec["confidence"] is None
     assert rec["http-status"] == 401
     assert rec["fault-code"] == "auth-error"
-    assert "Unauthorized for token" in rec["error"]
+    assert "Unauthorized for value" in rec["error"]
 
 
 def test_telemetry_should_reject_invalid_outcome_when_appending(
