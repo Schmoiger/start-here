@@ -25,7 +25,7 @@ When committing on behalf of an agent (or yourself), verify the message:
    ```
    *Note: `tool=`, `model=`, and `tokens=` are written by the `prepare-commit-msg` hook from runtime session telemetry — never include them manually. The `commit-msg` validator rejects `model=`/`tool=` values the runtime session contradicts or cannot corroborate.*
 3. **Format**: Format source files (ruff/biome) before staging.
-4. **Commit**: Write the message to a temporary file (e.g., `/tmp/msg.txt`) and run `git add {files} && git commit -F /tmp/msg.txt`. Do NOT use `git commit -m "$(...)"`.
+4. **Commit**: Write the message to a temporary file (e.g., `.tmp/msg.txt`) and run `git add {files} && git commit -F .tmp/msg.txt`. Do NOT use `git commit -m "$(...)"`.
 5. **Push**: `git push` immediately to publish the commit.
 
 ---
@@ -59,4 +59,4 @@ Agents shall request commits at **natural checkpoints**, not only at task comple
 | Refactor complete (BLUE) | `refactor(bronze): extract validation helpers` |
 | File group complete | `feat(bronze): add all ohlcv router endpoints` |
 
-At each checkpoint, write your message to `/tmp/{task-id}_commit_msg.txt` and return the file paths if operating as a subagent. If operating directly, follow the commit procedure in Section 1.
+At each checkpoint, write your message to `.tmp/{task-id}_commit_msg.txt` and return the file paths if operating as a subagent. If operating directly, follow the commit procedure in Section 1.

@@ -1,3 +1,4 @@
+import re
 import shutil
 import tempfile
 import unittest
@@ -5,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from context.scripts.generators.adapters.core.loader import load_canonical_context
 from context.scripts.generators.adapters.core.models import CanonicalAgent
 from context.scripts.generators.adapters.gemini.generator import (
     generate_gemini_md,
@@ -75,6 +77,95 @@ class TestGeminiAdapter(unittest.TestCase):
         self.assertIn("Auto-generated", content)
         self.assertIn("@AGENTS.md", content)
         self.assertIn("replace_file_content", content)
+
+    def test_models_yaml_should_map_google_tiers_to_cost_conscious_models_when_loaded(self):
+        # Given the canonical context/models.yaml configuration
+        repo_root = Path(__file__).resolve().parents[3]
+        models_yaml_path = repo_root / "context" / "models.yaml"
+
+        # When the Google provider mappings for small, medium, and large tiers are loaded
+        models_config = yaml.safe_load(models_yaml_path.read_text())
+        tiers = models_config["tiers"]
+        actual_google_tiers = {
+            tier_name: (
+                tiers[tier_name]["providers"]["google"]["family"],
+                tiers[tier_name]["providers"]["google"]["runtime_alias"],
+            )
+            for tier_name in ("small", "medium", "large")
+        }
+
+        # Then small, medium, and large tiers map to flash, hydrogen, and neon
+        self.assertEqual(
+            actual_google_tiers,
+            {
+                "small": ("flash", "gemini-flash"),
+                "medium": ("hydrogen", "gemini-hydrogen"),
+                "large": ("neon", "gemini-neon"),
+            },
+        )
+
+    def test_gemini_projection_should_reflect_updated_google_tier_mappings_and_remain_valid_when_generated(
+        self,
+    ):
+        # Given a workspace seeded with canonical context and models.yaml
+        repo_root = Path(__file__).resolve().parents[3]
+        canonical_context_dir = repo_root / "context"
+        staged_context_dir = self.output_dir / "context"
+        staged_context_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(
+            canonical_context_dir / "models.yaml",
+            staged_context_dir / "models.yaml",
+        )
+        canonical_context = load_canonical_context(str(canonical_context_dir))
+
+        # When GEMINI.md and .agents/skills/ are generated for Antigravity
+        generate_gemini_md(canonical_context, self.output_dir)
+        generate_skills(canonical_context, self.output_dir)
+
+        # Then GEMINI.md preserves @AGENTS.md and projects the updated Google tier aliases
+        gemini_md_path = self.output_dir / "GEMINI.md"
+        self.assertTrue(gemini_md_path.is_file())
+        gemini_content = gemini_md_path.read_text()
+        self.assertIn("@AGENTS.md", gemini_content)
+        self.assertIn("## Model Mappings", gemini_content)
+
+        projected_tiers = dict(
+            re.findall(r"^- `(\w+)` -> `([^`]+)`$", gemini_content, flags=re.MULTILINE)
+        )
+        self.assertEqual(
+            {
+                tier: projected_tiers.get(tier)
+                for tier in ("small", "medium", "large")
+            },
+            {
+                "small": "gemini-flash",
+                "medium": "gemini-hydrogen",
+                "large": "gemini-neon",
+            },
+        )
+        self.assertNotIn("- `medium` -> `gemini-pro`", gemini_content)
+        self.assertNotIn("- `large` -> `gemini-pro`", gemini_content)
+
+        # And every generated .agents/skills/*/SKILL.md has valid frontmatter and no stale gemini-pro
+        skill_files = sorted((self.output_dir / ".agents" / "skills").glob("*/SKILL.md"))
+        self.assertGreaterEqual(len(skill_files), len(canonical_context["agents"]))
+        for skill_file in skill_files:
+            skill_text = skill_file.read_text()
+            self.assertTrue(
+                skill_text.startswith("---\n"),
+                f"Missing YAML frontmatter start in {skill_file}",
+            )
+            frontmatter = yaml.safe_load(skill_text.split("---", 2)[1])
+            self.assertIsInstance(frontmatter, dict)
+            self.assertTrue(frontmatter.get("name"), f"Missing name in {skill_file}")
+            self.assertTrue(
+                frontmatter.get("description"),
+                f"Missing description in {skill_file}",
+            )
+            self.assertIsNone(
+                re.search(r"\bgemini-pro\b(?!-thinking)", skill_text),
+                f"Stale gemini-pro reference found in {skill_file}",
+            )
 
 
 if __name__ == "__main__":

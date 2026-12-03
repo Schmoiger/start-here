@@ -25,6 +25,9 @@
 #   -p, --project-name <name> Set project name in pyproject.toml and README.md
 #   -d, --project-desc <desc> Set project description
 #   -u, --git-remote <url>    Set upstream git remote origin URL
+#   --decision-engine <eng>   Decision engine: openrouter, typesafe, local, off
+#   --decision-mode <mode>    Decision mode: system-one, off
+#   --offline-ok              Keep decision-mode=system-one if pre-flight fails
 #   -y, --yes                 Non-interactive mode (use defaults for unset options)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -63,6 +66,9 @@ TYPST_ARG=""
 PROJECT_NAME_ARG=""
 PROJECT_DESC_ARG=""
 GIT_REMOTE_ARG=""
+DECISION_ENGINE_ARG=""
+DECISION_MODE_ARG=""
+OFFLINE_OK=false
 NON_INTERACTIVE=false
 
 show_help() {
@@ -84,6 +90,9 @@ Options:
   -p, --project-name <name> Set project name in pyproject.toml and README.md
   -d, --project-desc <desc> Set project description
   -u, --git-remote <url>    Set upstream git remote origin URL
+  --decision-engine <eng>   Decision engine: openrouter, typesafe, local, off
+  --decision-mode <mode>    Decision mode: system-one, off
+  --offline-ok              Keep decision-mode=system-one even if pre-flight fails
   -y, --yes                 Non-interactive mode (use defaults for unset options)
 
 Examples:
@@ -124,6 +133,34 @@ while [[ $# -gt 0 ]]; do
       GIT_REMOTE_ARG="$2"
       shift 2
       ;;
+    --decision-engine)
+      if [[ $# -lt 2 ]]; then
+        log_error "--decision-engine requires a value (openrouter, typesafe, local, off)"
+        exit 1
+      fi
+      DECISION_ENGINE_ARG="$2"
+      shift 2
+      ;;
+    --decision-engine=*)
+      DECISION_ENGINE_ARG="${1#*=}"
+      shift
+      ;;
+    --decision-mode)
+      if [[ $# -lt 2 ]]; then
+        log_error "--decision-mode requires a value (system-one, off)"
+        exit 1
+      fi
+      DECISION_MODE_ARG="$2"
+      shift 2
+      ;;
+    --decision-mode=*)
+      DECISION_MODE_ARG="${1#*=}"
+      shift
+      ;;
+    --offline-ok)
+      OFFLINE_OK=true
+      shift
+      ;;
     -y|--yes)
       NON_INTERACTIVE=true
       shift
@@ -135,6 +172,26 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -n "$DECISION_ENGINE_ARG" ]]; then
+  case "$DECISION_ENGINE_ARG" in
+    openrouter|typesafe|local|off) ;;
+    *)
+      log_error "Invalid --decision-engine '$DECISION_ENGINE_ARG'. Supported: openrouter, typesafe, local, off"
+      exit 1
+      ;;
+  esac
+fi
+
+if [[ -n "$DECISION_MODE_ARG" ]]; then
+  case "$DECISION_MODE_ARG" in
+    system-one|off) ;;
+    *)
+      log_error "Invalid --decision-mode '$DECISION_MODE_ARG'. Supported: system-one, off"
+      exit 1
+      ;;
+  esac
+fi
 
 # ── 1. Pre-flight Checks ──────────────────────────────────────────────────────
 log_step "Step 1: Pre-flight Verification"
@@ -179,7 +236,7 @@ fi
 log_info "Configured Python version: $PYTHON_VERSION"
 
 # Check git repository status
-if [[ -d ".git" ]]; then
+if [[ -d ".git" ]] && git rev-parse --verify HEAD &>/dev/null; then
   if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
     log_warn "Git working directory has uncommitted changes."
     if [[ "$NON_INTERACTIVE" == "false" ]]; then
@@ -209,23 +266,60 @@ SELECTED_PROJECT_DESC=""
 SELECTED_RUNTIMES=""
 SELECTED_TYPST=""
 SELECTED_GIT_REMOTE=""
+SELECTED_DECISION_ENGINE=""
+SELECTED_DECISION_MODE=""
 
-# Read existing .agent-targets if present
-EXISTING_TARGETS=""
+# Read existing .agent-targets if present (supports kebab-case key=value and legacy bare lines)
+EXISTING_RUNTIMES=""
+EXISTING_DECISION_ENGINE=""
+EXISTING_DECISION_MODE=""
+declare -a _existing_bare_runtimes=()
 if [[ -f ".agent-targets" ]]; then
-  EXISTING_TARGETS="$(grep -v '^#' .agent-targets | tr '\n' ',' | sed 's/,$//' | tr -d ' ')"
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line="$(echo "$raw_line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" == *=* ]]; then
+      key="${line%%=*}"
+      val="${line#*=}"
+      key="$(echo "$key" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+      val="$(echo "$val" | tr -d '[:space:]')"
+      case "$key" in
+        runtimes) EXISTING_RUNTIMES="$val" ;;
+        decision-engine) EXISTING_DECISION_ENGINE="$val" ;;
+        decision-mode) EXISTING_DECISION_MODE="$val" ;;
+      esac
+    else
+      _existing_bare_runtimes+=("$(echo "$line" | tr -d '[:space:]')")
+    fi
+  done < ".agent-targets"
+  if [[ -z "$EXISTING_RUNTIMES" && ${#_existing_bare_runtimes[@]} -gt 0 ]]; then
+    EXISTING_RUNTIMES="$(IFS=','; echo "${_existing_bare_runtimes[*]}")"
+  fi
 fi
-if [[ -z "$EXISTING_TARGETS" ]]; then
-  EXISTING_TARGETS="all"
+if [[ -z "$EXISTING_RUNTIMES" ]]; then
+  EXISTING_RUNTIMES="all"
 fi
 
 # Determine interactive vs flags
 if [[ "$NON_INTERACTIVE" == "true" ]]; then
   SELECTED_PROJECT_NAME="${PROJECT_NAME_ARG:-$CURRENT_NAME}"
   SELECTED_PROJECT_DESC="${PROJECT_DESC_ARG:-$CURRENT_DESC}"
-  SELECTED_RUNTIMES="${RUNTIME_ARG:-$EXISTING_TARGETS}"
+  SELECTED_RUNTIMES="${RUNTIME_ARG:-$EXISTING_RUNTIMES}"
   SELECTED_TYPST="${TYPST_ARG:-no}"
   SELECTED_GIT_REMOTE="${GIT_REMOTE_ARG:-}"
+  SELECTED_DECISION_ENGINE="${DECISION_ENGINE_ARG:-${EXISTING_DECISION_ENGINE:-off}}"
+  if [[ -n "$DECISION_MODE_ARG" ]]; then
+    SELECTED_DECISION_MODE="$DECISION_MODE_ARG"
+  elif [[ "$DECISION_ENGINE_ARG" == "off" ]]; then
+    SELECTED_DECISION_MODE="off"
+  elif [[ -n "$EXISTING_DECISION_MODE" ]]; then
+    SELECTED_DECISION_MODE="$EXISTING_DECISION_MODE"
+  else
+    SELECTED_DECISION_MODE="off"
+  fi
+  if [[ "$SELECTED_DECISION_MODE" == "system-one" && ( -z "$SELECTED_DECISION_ENGINE" || "$SELECTED_DECISION_ENGINE" == "off" ) ]]; then
+    SELECTED_DECISION_ENGINE="openrouter"
+  fi
 else
   # Interactive prompts
   echo -e "${BOLD}Configure Project Metadata:${NC}"
@@ -244,13 +338,13 @@ else
   echo "  4) OpenAI / Codex"
   echo "  5) Cline"
   echo "  6) All runtimes (recommended default)"
-  echo -n "  Select runtimes (comma-separated, e.g. 1,2 or 5) [current: $EXISTING_TARGETS]: "
+  echo -n "  Select runtimes (comma-separated, e.g. 1,2 or 5) [current: $EXISTING_RUNTIMES]: "
   read -r user_rt
 
   if [[ -n "$RUNTIME_ARG" ]]; then
     SELECTED_RUNTIMES="$RUNTIME_ARG"
   elif [[ -z "$user_rt" ]]; then
-    SELECTED_RUNTIMES="$EXISTING_TARGETS"
+    SELECTED_RUNTIMES="$EXISTING_RUNTIMES"
   else
     # Parse numbers to targets
     declare -a targets_arr=()
@@ -273,6 +367,43 @@ else
     else
       SELECTED_RUNTIMES="$(IFS=','; echo "${targets_arr[*]}")"
     fi
+  fi
+
+  if [[ -n "$DECISION_ENGINE_ARG" ]]; then
+    SELECTED_DECISION_ENGINE="$DECISION_ENGINE_ARG"
+  else
+    echo -e "\n${BOLD}Select Decision Engine (System-One Triage):${NC}"
+    echo "  1) OpenRouter (TypeSafe Jev) [recommended]"
+    echo "  2) Direct TypeSafe API"
+    echo "  3) Local endpoint"
+    echo "  4) Off (Sys2 only)"
+    default_de="${EXISTING_DECISION_ENGINE:-openrouter}"
+    echo -n "  Select decision engine [1-4] [current: $default_de]: "
+    read -r user_de
+    if [[ -z "$user_de" ]]; then
+      SELECTED_DECISION_ENGINE="$default_de"
+    else
+      case "$(echo "$user_de" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+        1|openrouter) SELECTED_DECISION_ENGINE="openrouter" ;;
+        2|typesafe) SELECTED_DECISION_ENGINE="typesafe" ;;
+        3|local) SELECTED_DECISION_ENGINE="local" ;;
+        4|off) SELECTED_DECISION_ENGINE="off" ;;
+        *)
+          log_warn "Unknown decision engine choice '$user_de'; defaulting to $default_de"
+          SELECTED_DECISION_ENGINE="$default_de"
+          ;;
+      esac
+    fi
+  fi
+
+  if [[ -n "$DECISION_MODE_ARG" ]]; then
+    SELECTED_DECISION_MODE="$DECISION_MODE_ARG"
+  elif [[ "$SELECTED_DECISION_ENGINE" == "off" ]]; then
+    SELECTED_DECISION_MODE="off"
+  elif [[ -n "$EXISTING_DECISION_MODE" && -z "${user_de:-}" ]]; then
+    SELECTED_DECISION_MODE="$EXISTING_DECISION_MODE"
+  else
+    SELECTED_DECISION_MODE="system-one"
   fi
 
   echo -e "\n${BOLD}Typesetting & PDF Engine (typst-engine):${NC}"
@@ -307,6 +438,8 @@ fi
 
 log_info "Active project: $SELECTED_PROJECT_NAME"
 log_info "Target runtimes: $SELECTED_RUNTIMES"
+log_info "Decision engine: $SELECTED_DECISION_ENGINE"
+log_info "Decision mode: $SELECTED_DECISION_MODE"
 log_info "Typst engine: $SELECTED_TYPST"
 
 # ── 3. Subrepo Management ─────────────────────────────────────────────────────
@@ -354,10 +487,118 @@ fi
 # ── 4. Option C: Runtime Pruning & Projections ────────────────────────────────
 log_step "Step 4: Runtime Projections & Option C Pruning"
 
+write_agent_targets() {
+  local runtimes="$1"
+  local engine="$2"
+  local mode="$3"
+  {
+    echo "# Target AI coding runtimes and decision engine configured by init.sh"
+    echo "runtimes=${runtimes}"
+    echo "decision-engine=${engine}"
+    echo "decision-mode=${mode}"
+  } > .agent-targets
+}
+
+run_decision_preflight() {
+  local provider="$1"
+  if [[ -z "${OPENROUTER_PREFLIGHT_URL:-}" && -n "${OPENROUTER_BASE_URL:-}" ]]; then
+    local base_trimmed="${OPENROUTER_BASE_URL%/}"
+    if [[ "$base_trimmed" == */api/v1 || "$base_trimmed" == */v1 ]]; then
+      export OPENROUTER_PREFLIGHT_URL="${base_trimmed}/auth/key"
+    else
+      export OPENROUTER_PREFLIGHT_URL="${base_trimmed}/api/v1/auth/key"
+    fi
+  fi
+
+  if [[ -f "context/scripts/decisions/decide.py" ]]; then
+    uv run python context/scripts/decisions/decide.py preflight --provider "$provider" 2>&1
+    return $?
+  fi
+
+  if [[ "$provider" == "openrouter" ]]; then
+    local api_key="${OPENROUTER_API_KEY:-}"
+    if [[ -z "$api_key" && -f ".env" ]]; then
+      api_key="$(grep -E '^[[:space:]]*OPENROUTER_API_KEY=' .env | tail -n 1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//;s/^'\''//;s/'\''$//' || true)"
+    fi
+    if [[ -z "$api_key" ]]; then
+      echo "Missing OPENROUTER_API_KEY for provider openrouter" >&2
+      return 1
+    fi
+    local url="${OPENROUTER_PREFLIGHT_URL:-https://openrouter.ai/api/v1/auth/key}"
+    uv run python -c "
+import sys, urllib.error, urllib.request
+url, key = sys.argv[1], sys.argv[2]
+req = urllib.request.Request(url, headers={'Authorization': f'Bearer {key}'}, method='GET')
+try:
+    with urllib.request.urlopen(req, timeout=5.0) as resp:
+        print(resp.read().decode('utf-8', errors='replace'))
+except urllib.error.HTTPError as exc:
+    body = exc.read().decode('utf-8', errors='replace')
+    print(f'HTTP {exc.code}: {body}', file=sys.stderr)
+    sys.exit(1)
+except Exception as exc:
+    print(str(exc), file=sys.stderr)
+    sys.exit(1)
+" "$url" "$api_key" 2>&1
+    return $?
+  fi
+  return 0
+}
+
 # Save configured targets to .agent-targets
-echo "# Target AI coding runtimes configured by init.sh" > .agent-targets
-echo "$SELECTED_RUNTIMES" >> .agent-targets
-log_success "Saved target runtimes to .agent-targets"
+write_agent_targets "$SELECTED_RUNTIMES" "$SELECTED_DECISION_ENGINE" "$SELECTED_DECISION_MODE"
+log_success "Saved target configuration to .agent-targets"
+
+# Run Decision Engine pre-flight when System-One is enabled
+if [[ "$SELECTED_DECISION_MODE" == "system-one" ]]; then
+  log_info "Running decision-engine pre-flight check ($SELECTED_DECISION_ENGINE)..."
+  while true; do
+    preflight_output=""
+    preflight_rc=0
+    preflight_output="$(run_decision_preflight "$SELECTED_DECISION_ENGINE")" || preflight_rc=$?
+
+    if [[ "$preflight_rc" -eq 0 ]]; then
+      log_success "Decision engine pre-flight passed ($SELECTED_DECISION_ENGINE)"
+      break
+    fi
+
+    log_warn "Decision engine pre-flight failed for '$SELECTED_DECISION_ENGINE':"
+    if [[ -n "$preflight_output" ]]; then
+      echo "$preflight_output" >&2
+    fi
+
+    if [[ "$OFFLINE_OK" == "true" ]]; then
+      log_warn "--offline-ok specified: keeping decision-mode=system-one despite pre-flight failure."
+      break
+    elif [[ "$NON_INTERACTIVE" == "true" ]]; then
+      SELECTED_DECISION_MODE="off"
+      write_agent_targets "$SELECTED_RUNTIMES" "$SELECTED_DECISION_ENGINE" "$SELECTED_DECISION_MODE"
+      log_warn "Non-interactive pre-flight failure: falling back to decision-mode=off in .agent-targets."
+      break
+    else
+      echo -n "Pre-flight failed. Choose [r] Retry / [o] Switch to off / [c] Continue offline: "
+      read -r recovery_choice
+      case "$(echo "${recovery_choice:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')" in
+        r)
+          continue
+          ;;
+        o)
+          SELECTED_DECISION_MODE="off"
+          write_agent_targets "$SELECTED_RUNTIMES" "$SELECTED_DECISION_ENGINE" "$SELECTED_DECISION_MODE"
+          log_info "Switched decision-mode=off in .agent-targets."
+          break
+          ;;
+        c)
+          log_warn "Continuing offline with decision-mode=system-one."
+          break
+          ;;
+        *)
+          log_warn "Invalid choice '${recovery_choice:-}'. Please enter r, o, or c."
+          ;;
+      esac
+    fi
+  done
+fi
 
 # Determine which runtimes are active
 declare -A ACTIVE_TARGETS=()
@@ -608,6 +849,8 @@ echo -e "${BOLD}${GREEN}  Project Initialisation & Freshening Complete!${NC}"
 echo -e "${BOLD}${GREEN}================================================================${NC}"
 echo -e "  • Project Name:     ${BOLD}$SELECTED_PROJECT_NAME${NC}"
 echo -e "  • Target Runtimes:  ${BOLD}$SELECTED_RUNTIMES${NC}"
+echo -e "  • Decision Engine:  ${BOLD}$SELECTED_DECISION_ENGINE${NC}"
+echo -e "  • Decision Mode:    ${BOLD}$SELECTED_DECISION_MODE${NC}"
 echo -e "  • Typesetting:      ${BOLD}$SELECTED_TYPST${NC}"
 echo -e "  • Active Hooks:     pre-commit, commit-msg"
 echo -e "\n${BOLD}Next steps:${NC}"

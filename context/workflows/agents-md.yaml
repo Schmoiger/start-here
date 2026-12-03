@@ -23,3 +23,6 @@ sections:
         4. If no workflow is specified or file exists, halt execution and ask the user which workflow to follow, presenting reasonable options.
         5. Only do not follow a workflow if the human explicitly approves; record decision in `artefacts/build/HANDOFF.md`
       - Load `context/workflows/{workflow}.yaml`.
+      - Resolve `{decision-mode}` (`system-one` | `off`) once at session intake from the files already read (precedence: CLI/env `DECISION_MODE` > branch `artefacts/build/tasks-{branch}.md` or `HANDOFF.md` > `.agent-targets` `decision-mode=` > default `off`). Only run `uv run python context/scripts/decisions/decide.py status` when checking an env-var override.
+      - When `{decision-mode}` is `system-one`, load `context/skills/system-one-decisions.md` for `Sys1` gate selection, invocation, and fault-handling rules.
+      - **Decision-Mode DoD governance**: `decision-mode=off` and any `Sys1` fault fail open to `Sys2` evaluation and never return `APPROVED`, `short-circuit`, or a skipped gate. Legitimately switching `decision-mode=off` requires recording the rationale in `artefacts/build/HANDOFF.md` and completing the underlying check via `Sys2` to satisfy the phase Definition of Done.

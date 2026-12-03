@@ -2,7 +2,7 @@
 # Canonical mapping of abstract intent tiers to provider model families and runtime telemetry sources.
 # Models are pinned to unversioned family classes; precise versions are resolved at runtime by platform adapters.
 
-last_updated: "2026-10-11"
+last_updated: "2026-12-02"
 
 # -----------------------------------------------------------------------------
 # Runtime Resolution Strategy
@@ -23,16 +23,68 @@ tiers:
     name: "Decision (Structured / Typed / Instant)"
     description: "Fast structured decision model for routing, classification, and decision points — returns a typed, predictable answer rather than generated prose."
     cost_tier: "low"
-    token_budget_guideline: "up to 1k tokens per decision"
+    token_budget_guideline: "Sys1 input payload <= 1,000 tokens (max-input-tokens: 700 on Phase 1 rubrics) with max-output-tokens: 1000 headroom for routed reasoning models (typesafe/jev-router)"
     typical_tasks:
       - Request/model routing and agent tool-call gating
       - Classification and tagging at scale
       - Structured yes/no and precedence decisions before dispatching heavier tiers
+    default-provider: "openrouter"
+    max-total-tokens: 1000  # Sys1 input payload budget (<= 1,000 tokens); Phase 1 rubrics reserve max-output-tokens: 1000 headroom for routed reasoning models
+    retry-max-attempts: 3
     providers:
+      openrouter:
+        family: "jev"
+        runtime-alias: "~typesafe/jev-latest"
+        model-slug: "typesafe/jev-router"
+        base-url: "https://openrouter.ai/api/v1"
+        preflight-endpoint: "https://openrouter.ai/api/v1/auth/key"
+        api-key-env: "OPENROUTER_API_KEY"
+        resolution: "OpenRouter-hosted TypeSafe Jev structured decision model"
       typesafe:
         family: "jev"
-        runtime_alias: "~typesafe/jev-latest"
-        resolution: "Active production Jev structured-decision class — unversioned alias that always redirects to the latest model in the Jev family (e.g. Jev 1.14, TypeSafe System One)"
+        runtime-alias: "~typesafe/jev-latest"
+        model-slug: "jev-latest"
+        base-url: "https://api.typesafe.ai/v1"
+        api-key-env: "TYPESAFE_API_KEY"
+        resolution: "Direct TypeSafe System-One API"
+      local:
+        family: "open-weights"
+        runtime-alias: "local/so1"
+        model-slug: "so1"
+        base-url: "http://127.0.0.1:11434/v1"
+        api-key-env: ""
+        resolution: "Local OpenAI-compatible decision endpoint (e.g. Laya / so1)"
+      noop:
+        family: "none"
+        runtime-alias: "noop"
+        model-slug: "noop"
+        base-url: ""
+        api-key-env: ""
+        resolution: "Zero-cost passthrough to Sys2 IDE agent"
+    gates:
+      tasks-review:
+        threshold: 0.90
+        allow-zero-reviewer: true
+      test-plan-review:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        narrow-only: true
+      sprint-review:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        narrow-only: true
+      final-holistic-review:
+        threshold: 0.90
+        allow-zero-reviewer: false
+        narrow-only: true
+    protected-paths:
+      - "**/migrations/**"
+      - "**/*schema*.sql"
+      - "**/auth/**"
+      - "**/security/**"
+      - "**/openapi.yaml"
+      - "context/rules/secrets.md"
+      - "context/scripts/validators/**"
 
   small:
     name: "Small (Lightweight / Fast / High-Throughput)"
@@ -85,9 +137,9 @@ tiers:
         runtime_alias: "claude-sonnet"
         resolution: "Active production Sonnet class (e.g. Sonnet 3.7+)"
       google:
-        family: "pro"
-        runtime_alias: "gemini-pro"
-        resolution: "Active production Pro class (e.g. Gemini 4.0 Pro)"
+        family: "hydrogen"
+        runtime_alias: "gemini-hydrogen"
+        resolution: "Active production Hydrogen class — balanced workhorse reasoning for core engineering tasks (e.g. Gemini Hydrogen)"
       openai:
         family: "standard"
         runtime_alias: "gpt-standard"
@@ -115,9 +167,9 @@ tiers:
         runtime_alias: "claude-opus"
         resolution: "Active production Opus class (e.g. Opus 4.x)"
       google:
-        family: "pro"
-        runtime_alias: "gemini-pro"
-        resolution: "Active production Gemini pro class (e.g. Gemini Pro)"
+        family: "neon"
+        runtime_alias: "gemini-neon"
+        resolution: "Active production Neon class — high-capability engineering and orchestration tier without extended-thinking mode (e.g. Gemini Neon)"
       openai:
         family: "reasoning"
         runtime_alias: "o-series"

@@ -1,0 +1,18 @@
+id: "derive-drift"
+version: "1.0.0"
+gate: "derive-drift"
+max-input-tokens: 700
+max-output-tokens: 1000
+system-prompt: |
+  You are a calibrated software engineering classifier for derive-spec drift and confidence.
+  Rank doc-vs-code drift candidates strictly ahead of pure code facts and classify each
+  candidate ID into verified-ids (85-100%), needs-confirmation-ids (50-84%), or assumed-ids (<50%).
+  Never mutate canonical docs. Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["pass", "narrow", "escalate"]
+  confidence: "float(0.0..1.0)"
+  drift-candidates: "list[str]"
+  verified-ids: "list[str]"
+  needs-confirmation-ids: "list[str]"
+  assumed-ids: "list[str]"
+  rationale: "str(max-chars=240)"

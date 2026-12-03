@@ -25,7 +25,10 @@ For example:
 |---|----------|-----------|
 | D1 | Ignore context drift pre-commit hook `context/scripts/validators/adapter_drift.py` | This project needs a non-canonical variant of AGENTS.md |
 | D2 | Do not regenerate canonical context | This project needs a non-canonical variant of AGENTS.md |
+| D3 | `Decision-Mode: off` for offline sprint execution | Air-gapped environment; all review gates completed via `Sys2` |
 ```
+
+Whenever `Decision-Mode: off` is set for a branch or `Sys1` degrades to `Sys2` due to a provider error (`HTTP 401`/`402`/repeated faults), record the rationale or verbatim provider error here (and in `artefacts/build/HANDOFF.md`) and complete the underlying review gates via `Sys2`.
 
 ---
 
@@ -140,7 +143,7 @@ After T-1 RED, dispatch 2:
 ### Commit Strategy
 
 Define commit granularity and message format upfront. One commit per task is the default.
-Agents do not commit — they write a commit message to `/tmp/{task-id}_commit_msg.txt` and
+Agents do not commit — they write a commit message to `.tmp/{task-id}_commit_msg.txt` and
 report the file list. The orchestrator commits and pushes on their behalf (see `agent-standards.md` §4.4).
 
 Push cadence: the orchestrator pushes immediately after each commit (commit & push per task) to protect from accidental deletion.
@@ -220,6 +223,7 @@ Every task file ends with structured metadata:
 ```markdown
 **Branch**: `{branch-name}`
 **Status**: Planning | In Progress | Complete
+**Decision-Mode**: system-one | off
 **Scope**: {1–2 sentence summary of what the feature delivers}
 **Design**: {path to design doc, or "N/A"}
 **Created**: {YYYY-MM-DD}
@@ -227,3 +231,5 @@ Every task file ends with structured metadata:
 ```
 
 Update **Status** as the feature progresses. Update **Amended** whenever the task file is revised after creation.
+
+**Decision-Mode** (optional): sets a branch-level override for the `Sys1` Decision Engine (`system-one` or `off`), taking precedence over `.agent-targets` (`context/scripts/decisions/mode.py`). Omit to inherit the repository default; if set to `off`, document the rationale in `## Decisions` (or `artefacts/build/HANDOFF.md`) and satisfy all review gates via `Sys2`.

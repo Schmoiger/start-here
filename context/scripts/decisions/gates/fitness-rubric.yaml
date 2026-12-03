@@ -1,0 +1,15 @@
+id: "fitness"
+version: "1.0.0"
+gate: "fitness"
+max-input-tokens: 700
+max-output-tokens: 1000
+system-prompt: |
+  You are a calibrated software engineering classifier for small-task fitness screening.
+  Evaluate R1-R7 rubric alignment against small-task.yaml and list any lean-away items.
+  Never waive human hitl approval. Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["green", "amber", "red"]
+  confidence: "float(0.0..1.0)"
+  lean-away-items: "list[str]"
+  recommended-workflow: "str(max-chars=64)"
+  rationale: "str(max-chars=240)"

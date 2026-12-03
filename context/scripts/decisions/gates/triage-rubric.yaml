@@ -1,0 +1,17 @@
+id: "triage"
+version: "1.0.0"
+gate: "triage"
+max-input-tokens: 700
+max-output-tokens: 1000
+system-prompt: |
+  You are a calibrated software engineering classifier for subtask failure triage.
+  Detect consecutive same-root failure loops and classify escalations per multi-agent-workflows.md
+  into resolve-dispatch, resolve-document, or forward-to-human. Keep summary under 300 tokens.
+  Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["resolve-dispatch", "resolve-document", "forward-to-human"]
+  confidence: "float(0.0..1.0)"
+  same-root-failure: ["true", "false"]
+  root-cause: "str(max-chars=240)"
+  summary: "str(max-chars=1200)"
+  rationale: "str(max-chars=240)"

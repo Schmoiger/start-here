@@ -25,6 +25,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
      - [5. Upstream Maintenance & Automated Distribution (`agents-framework`)](#5-upstream-maintenance--automated-distribution-agents-framework) — CI checks: [freshness](#1-shift-left-freshness-checks-githubworkflowspr-subrepo-checksyml) · [reconciliation](#2-automated-reconciliation--push-githubworkflowspr-subrepo-pushyml) · [conflicts](#3-conflict-resolution--manual-fallback)
    - [Runtime Telemetry & Session Token Tracking](#runtime-telemetry--session-token-tracking-1) — how the `Agent-Session:` trailer is populated at commit time
      - [Multi-Runtime Comparison Matrix](#multi-runtime-comparison-matrix) — telemetry paths and token field names per runtime
+     - [System-One Decision Telemetry (`decision-log.jsonl` & `decisions=`)](#system-one-decision-telemetry-decision-logjsonl--decisions) — `Sys1` per-call JSONL log and commit trailer rollup
    - [Design Principles](#design-principles) — container versus model, incremental extraction, error surfacing
 2. [For Humans](#for-humans) — why the harness is shaped this way
    - [Quickstart](#quickstart) — getting started, update, push commands
@@ -59,6 +60,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
 | **Writing personas**       | `persona/*.md`         | Voice/style for human-facing content (blogs, papers) |
 | **Validators**             | `scripts/validators/`  | Pre-commit hooks, CI/CD, adapter drift               |
 | **Generators**             | `scripts/generators/`  | Unified runtime adapter CLI                          |
+| **Decision gates**         | `scripts/decisions/`   | `Sys1` CLI (`decide.py`), providers, and 1:1 co-located gate/rubric pairs (`gates/`) |
 
 
 ### Inventory
@@ -67,11 +69,11 @@ Hydration index. Read only the section a task needs. This is the single navigati
 
 **Standards**: [coding](standards/coding-standards.md) · [testing](standards/testing-standards.md) · [tech](standards/tech-standards.md) · [build](standards/build-standards.md) · [doc](standards/doc-standards.md) · [workflow](standards/workflow-standards.md) · [security](standards/security-standards.md) · [agent](standards/agent-standards.md) · [visual](standards/visual-standards.md) · [context](standards/context-framework.md) · [12-factor](standards/12-factor-principles.md) · [LESS](standards/LESS-Engineering-Principles.md) · [mobile](standards/tech-mobile-standards.md)
 
-**Skills**: [agent-sandbox](skills/agent-sandbox.md) · [agent-workflows](skills/agent-workflows.md) · [arch-fidelity](skills/architecture-fidelity.md) · [bootstrap-workflow](skills/bootstrap-workflow.md) · [code-review](skills/code-review.md) · [database-design](skills/database-design.md) · [gcp-deployment](skills/gcp-deployment.md) · [git-subrepo](skills/git-subrepo-operations.md) · [intent-fidelity](skills/intent-fidelity.md) · [mermaid](skills/mermaid-authoring.md) · [multi-agent](skills/multi-agent-workflows.md) · [python-scripting](skills/python-scripting.md) · [supabase](skills/supabase-operations.md) · [tdd](skills/tdd-workflow.md) · [tech-authoring](skills/technical-authoring.md) · [ts-dev](skills/typescript-development.md) · [typst-pipeline](skills/typst-pipeline.md) · [ui-dev](skills/ui-development.md) · [ui-testing](skills/ui-testing.md)
+**Skills**: [agent-sandbox](skills/agent-sandbox.md) · [agent-workflows](skills/agent-workflows.md) · [analyse-repo](skills/analyse-repo.md) · [arch-fidelity](skills/architecture-fidelity.md) · [bootstrap-workflow](skills/bootstrap-workflow.md) · [code-review](skills/code-review.md) · [database-design](skills/database-design.md) · [derive-spec](skills/derive-spec.md) · [gcp-deployment](skills/gcp-deployment.md) · [git-subrepo](skills/git-subrepo-operations.md) · [intent-fidelity](skills/intent-fidelity.md) · [mermaid](skills/mermaid-authoring.md) · [multi-agent](skills/multi-agent-workflows.md) · [openapi-authoring](skills/openapi-authoring.md) · [python-scripting](skills/python-scripting.md) · [requirements-elicitation](skills/requirements-elicitation.md) · [supabase](skills/supabase-operations.md) · [system-one-decisions](skills/system-one-decisions.md) · [tdd](skills/tdd-workflow.md) · [tech-authoring](skills/technical-authoring.md) · [tokenomics-audit](skills/tokenomics-audit.md) · [ts-dev](skills/typescript-development.md) · [typst-pipeline](skills/typst-pipeline.md) · [ui-dev](skills/ui-development.md) · [ui-testing](skills/ui-testing.md) · [workflow-analysis](skills/workflow-analysis.md)
 
 **Agents**: [orchestrator](agents/orchestrator.md) · [product-owner](agents/product-owner.md) · [solution-architect](agents/solution-architect.md) · [ui-designer](agents/ui-designer.md) · [python-coder](agents/python-coder.md) · [typescript-coder](agents/typescript-coder.md) · [functional-tester](agents/functional-tester.md) · [tech-lead](agents/tech-lead.md) · [code-reviewer](agents/code-reviewer.md) · [principles-reviewer](agents/principles-reviewer.md) · [security-tester](agents/security-tester.md) · [ui-tester](agents/ui-tester.md) · [devops](agents/devops.md) · [documentation](agents/documentation.md) · [harness-analyst](agents/harness-analyst.md)
 
-**Workflows**: [build](workflows/build.yaml) · [design](workflows/design.yaml) · [prototype](workflows/prototype.yaml) · [deploy](workflows/deploy.yaml) · [bugfix](workflows/bugfix.yaml) · [full-test](workflows/full-test.yaml) · [content](workflows/content.yaml) · [continuous-improvement](workflows/continuous-improvement.yaml) (incident + retrospective modes) · [small-task](workflows/small-task.yaml)
+**Workflows**: [build](workflows/build.yaml) · [design](workflows/design.yaml) · [derive-spec](workflows/derive-spec.yaml) · [prototype](workflows/prototype.yaml) · [deploy](workflows/deploy.yaml) · [bugfix](workflows/bugfix.yaml) · [full-test](workflows/full-test.yaml) · [content](workflows/content.yaml) · [continuous-improvement](workflows/continuous-improvement.yaml) (incident + retrospective modes) · [small-task](workflows/small-task.yaml)
 
 **Templates**: [agent](templates/agent-template.md) · [logging](templates/logging-template.md) · [task](templates/task-prompt-template.md) · [handoff](templates/handoff-template.md) · [review](templates/review-template.md) · [pr](templates/pr-description-template.md)
 
@@ -79,7 +81,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
 
 **Framework Docs**: [reference](docs/agentic-framework-reference.md) · [framework](docs/agentic-framework.md) · [rhythm](docs/rhythm-of-delivery.md)
 
-**Scripts**: [validators](scripts/validators/README.md) · [generators](scripts/generators/generate_adapters.py) · [commit-msg](scripts/prepare-commit-msg.py) · [tests](scripts/tests/README.md)
+**Scripts**: [validators](scripts/validators/README.md) · [generators](scripts/generators/generate_adapters.py) · [decisions](scripts/decisions/decide.py) · [commit-msg](scripts/prepare-commit-msg.py) · [tests](scripts/tests/README.md)
 
 **Model Profiles**: [models](models.yaml)
 
@@ -149,7 +151,7 @@ The orchestrator consults this index when constructing a task prompt, references
 | `derived-spec-template.md` | Derive-spec draft (confidence schema + promotion DoD, open-question appendix, drift section) | `artefacts/build/spec-drafts/{product-spec,architecture,api-catalogue,data-model}.md` |
 | `design-template.md` | Feature design document | `artefacts/design/design-{feature}.md` |
 | `agent-template.md` | New agent definition | `context/agents/{name}.md` |
-| `logging-template.md` | Session metrics and interruption log schemas (JSONL) | `artefacts/build/metrics/session-log.jsonl` · `artefacts/build/interruptions/{task-id}.jsonl` |
+| `logging-template.md` | Session metrics, decision telemetry, and interruption log schemas (JSONL) | `artefacts/build/metrics/session-log.jsonl` · `artefacts/build/metrics/decision-log.jsonl` · `artefacts/build/interruptions/{task-id}.jsonl` |
 | `task-prompt-template.md` | Agent task prompt (orchestrator use only) | — |
 | `settings-local-template.json` | Claude Code / local runtime permissions | `.claude/settings.local.json` |
 
@@ -179,7 +181,8 @@ The orchestrator consults this index when constructing a task prompt, references
 **Model Profiles** & Runtime Telemetry LUT (`models.yaml`):
 
 - Decouples agent definitions from vendor-specific model identifiers
-- Defines abstract intent tiers (`small`, `medium`, `large`) mapped to model families
+- Defines abstract intent tiers (`decision`, `small`, `medium`, `large`) mapped to model families
+- Under `tiers.decision`, configures `Sys1` provider routing (`openrouter`, `typesafe`, `local`, `noop`), calibrated gate thresholds (`tasks-review`, `test-plan-review`, `sprint-review`, `final-holistic-review`), token/retry caps (`max-total-tokens: 1000`, `retry-max-attempts: 3`), and `Sys0` `protected-paths` globs
 - Delegates precise model resolution to runtime adapters / environment configurations
 - Catalogues multi-platform telemetry locations (Git trailers, Claude JSONL & Managed Agents Dreams, Antigravity transcripts)
 - **On Add / Edit / Delete**: Update provider model names or aliases. See [Implementing Changes](#implementing-changes).
@@ -234,10 +237,19 @@ The orchestrator consults this index when constructing a task prompt, references
 
 **Scripts** (`scripts/`):
 
-- `prepare-commit-msg.py` / `.sh`: Git hook — extracts and injects session token usage across Claude Code, Google Antigravity, GitHub Copilot, and Codex into the Agent-Session commit trailer
+- `prepare-commit-msg.py` / `.sh`: Git hook — extracts and injects session token usage across Claude Code, Google Antigravity, GitHub Copilot, and Codex, plus `Sys1` decision rollups (`decisions=<calls>/<in>/<out>/$<usd>[/degraded]`) from `decision-log.jsonl`, into the `Agent-Session:` commit trailer
+- Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter`, `typesafe`, `local`, `noop`), and 7 co-located 1:1 gate-and-rubric pairs (`gates/`):
+  - `gates/prune.py` + `gates/prune-rubric.yaml` (JIT context pruning)
+  - `gates/fitness.py` + `gates/fitness-rubric.yaml` (`small-task` pre-flight fitness screening)
+  - `gates/triage.py` + `gates/triage-rubric.yaml` (subtask failure and loop triage)
+  - `gates/review_gate.py` + `gates/review-gate-rubric.yaml` (`build.yaml` calibrated review pre-screening with `Sys0` `protected-paths`)
+  - `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` (`derive-spec.yaml` drift-first ranking and confidence bands)
+  - `gates/compliance.py` + `gates/compliance-rubric.yaml` (semantic workflow and pre-commit compliance screening)
+  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, PII/secret, and file-scope screening)
+  - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), and `gates/__init__.py` caps `Sys1` input payloads at `MAX_SYS1_INPUT_TOKENS = 1000` (`max-input-tokens: 700` in rubrics). See `skills/system-one-decisions.md` for usage and fault-handling rules.
 - Validators (`validators/`): Pre-commit hooks mapping to canonical rules in `context/rules/*.md` (workspace conventions, tech writing, UI development, Supabase, testing, TypeScript environment, UI testing, secrets) plus repository integrity utilities (adapter drift, Typst formatting, framework docs staleness)
 - Generators (`generators/`): Auto-generate CLAUDE.md/AGENTS.md from agent definitions and workflows
-- Tests (`tests/`): Test suite for validators, runtime adapters, and telemetry extractors
+- Tests (`tests/`): Test suite for validators, decision gates, runtime adapters, and telemetry extractors
 - **On Add / Edit / Delete**: For standalone scripts, declare dependencies via PEP 723 inline metadata (`# /// script`). Add accompanying tests in `context/scripts/tests/`. See [Implementing Changes](#implementing-changes).
 
 ### Making Changes
@@ -465,6 +477,14 @@ The framework tracks cumulative token consumption directly from the underlying A
 | **Cline** | `~/.cline/data/sessions/{id}/{id}.json` + `{id}.messages.json` | Session meta `cwd` / `workspace_root` | JSON (`{id}.json` meta + `{id}.messages.json`) | `metrics.inputTokens`, `metrics.outputTokens`, `metrics.cacheReadTokens`, `metrics.cacheWriteTokens`; model from meta `model` / `modelInfo.id` |
 
 
+#### System-One Decision Telemetry (`decision-log.jsonl` & `decisions=`)
+
+System-One (`Sys1`) calls executed through `context/scripts/decisions/decide.py` are logged by `context/scripts/decisions/telemetry.py` as append-only `kebab-case` JSONL records in `artefacts/build/metrics/decision-log.jsonl`:
+
+- **Required fields (14)**: `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome` (`short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
+- **Optional fault fields**: `fault-code`, `error` (secrets redacted) on `degraded` records (`confidence` may be `null` only when `outcome` is `degraded`).
+- **Commit trailer rollup**: At commit time, `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` (`byte_offset`, `file_size`) and appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0` (omitting `decisions=` when `calls == 0`).
+
 ### Design Principles
 
 1. **Separation of Runtime Container vs Model**:
@@ -477,6 +497,7 @@ The framework tracks cumulative token consumption directly from the underlying A
    - **Antigravity**: Watermark stores `last_idx` and queries SQLite incrementally:
      `SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx ASC`
    - **Copilot & Claude**: Watermark stores the file byte offset and `seek()`s directly to newly appended lines.
+   - **System-One Decisions**: Watermark `.git/.decisions-watermark.json` tracks `byte_offset` and `file_size` in `decision-log.jsonl`, resetting to `0` if the file shrank.
 
 3. **Transparent Error Surfacing over Silent Failure**:
    - If an agent commit trailer (`Agent-Session:`) is present but telemetry extraction fails (e.g., unexpected schema change or missing session), the hook injects:
@@ -486,6 +507,7 @@ The framework tracks cumulative token consumption directly from the underlying A
      ```
 
    - Diagnostic warnings are written to `stderr`, and the commit is allowed to succeed with exit code 0.
+   - For `Sys1` calls, transient faults (`HTTP 429`, `5xx`, timeouts) retry up to `retry-max-attempts: 3` with bounded exponential backoff (`0.5s`, `1.5s`, capped at `10.0s`) before escalating to `Sys2`. Hard faults (`HTTP 401`, `HTTP 402`, invalid schema, configuration error) do not retry: `decide.py` surfaces the redacted upstream error immediately, records a `degraded` line in `decision-log.jsonl`, and routes to `Sys2` (`action="escalate-ide"`). Repeated consecutive failures are logged in `artefacts/build/HANDOFF.md` and escalated to the human (`artefacts/build/interruptions/{task-id}.jsonl`).
    
 4. **Brittleness & Maintenance**:
    - No vendor provides a public, frozen API for local telemetry; extraction relies on internal storage patterns.
@@ -536,14 +558,15 @@ git subrepo push context
 - **15 specialised agents** - Product discovery, architecture, coding, ui, review, testing, deployment, harness analysis and (multi-agent) orchestration
 - **13 standards** - Coding, testing, architecture, tech stack, documentation, security
 - **10 rules** - Enforceable constraints with automated validators
-- **8 workflows** - Including build (Detroit TDD), design, prototype, content, deploy, bugfix, small tasks, and continuous-improvement (incident + retrospective modes)
+- **10 workflows** - Including build (Detroit TDD), design, derive-spec, prototype, content, deploy, bugfix, full-test, small tasks, and continuous-improvement (incident + retrospective modes)
 - **5 runtime adapters** - Antigravity/Gemini, Claude Code, Cline, GitHub Copilot, OpenAI/Codex
 - **1 unified generator CLI** - Deterministic compilation with smart change detection and drift prevention
+- **System-One (`Sys1`) decision CLI** - Calibrated triage and gating (`context/scripts/decisions/decide.py`) with 1:1 co-located rubrics (`gates/`)
 
 
 #### Runtime Telemetry & Session Token Tracking
 
-The framework tracks cumulative token consumption directly from the underlying AI development runtimes. However, this mechanism is brittle because no vendor provides a public, frozen API for local telemetry; extraction relies on internal storage patterns. The telemetry extraction silently fails rather than blocking commits.
+The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
 
 
 #### Further reading
@@ -552,7 +575,8 @@ The framework tracks cumulative token consumption directly from the underlying A
 - **Workflow guide**: See `AGENTS.md` / `CLAUDE.md` - Auto-generated orchestration guides
 - **Agent reference**: See `context/agents/` - Individual agent definitions
 - **Standards**: See `context/standards/` - Coding, testing, tech stack guidance
-- **Workflows**: See `context/workflows/` - Structured delivery pipelines (TDD, design, prototype, content, deploy, bugfix, full-test, small-task)
+- **Workflows**: See `context/workflows/` - Structured delivery pipelines (TDD, design, derive-spec, prototype, content, deploy, bugfix, full-test, small-task)
+- **System-One decisions**: See `context/skills/system-one-decisions.md` - `Sys1` gate procedure, `decision-mode` precedence, and fault handling
 - **Validators**: See `context/scripts/validators/README.md` - Pre-commit consistency validators
 
 
@@ -694,9 +718,14 @@ graph LR
 
 ### Repo initialisation
 
-New repos created by GitHub will automatically copy the entirity of this start-here repo during initialisation.
+New repos created by GitHub copy the `start-here` template during initialisation. Run `./init.sh` to configure runtimes, `Sys1` decision settings, subrepos, and hooks.
 
-To reinitialise an existing repo, carefully follow the instructions for [downstream synchronisation](#downstream-synchronisation)
+- **`.env` keys**: Copy `.env.template` to `.env` and populate `OPENROUTER_API_KEY` when using `openrouter` as the `Sys1` decision engine (`env_loader.py` and `init.sh` read repo-root `.env` directly when `direnv` is not active).
+- **`init.sh` flags**: `--decision-engine <openrouter|typesafe|local|off>`, `--decision-mode <system-one|off>`, and `--offline-ok` (keeps `decision-mode=system-one` in `-y` mode when `decide.py preflight` fails offline).
+- **`.agent-targets` (`kebab-case`)**: Stores `runtimes=...`, `decision-engine=...`, and `decision-mode=...` (legacy bare lines continue to parse as `runtimes=<line>` with `decision-mode=off`).
+- **Four-level `decision-mode` precedence**: `1)` `--decision-mode` / `--provider` CLI flags or `DECISION_MODE` / `DECISION_ENGINE` environment variables; `2)` `Decision-Mode:` in `artefacts/build/tasks-{branch}.md` or `**Decision-Mode**:` in `artefacts/build/HANDOFF.md`; `3)` `decision-mode=` and `decision-engine=` in `.agent-targets`; `4)` safe fallback `off` (`provider=noop`).
+
+To reinitialise an existing repo, follow the instructions for [downstream synchronisation](#downstream-synchronisation).
 
 
 ### CLI Usage (`generate_adapters.py`)

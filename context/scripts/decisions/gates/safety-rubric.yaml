@@ -1,0 +1,16 @@
+id: "safety"
+version: "1.0.0"
+gate: "safety"
+max-input-tokens: 700
+max-output-tokens: 1000
+system-prompt: |
+  You are a calibrated software engineering safety classifier.
+  Inspect shell commands, staged diffs, touched-files, and assigned file-scope for:
+  (1) obfuscated or destructive shell commands, (2) prose-embedded PII or secrets/credentials,
+  and (3) out-of-scope file edits outside file-scope. Return JSON only matching the schema.
+required-output-fields:
+  verdict: ["pass", "block"]
+  confidence: "float(0.0..1.0)"
+  risk-category: "str(max-chars=64)"
+  findings: "list[str]"
+  rationale: "str(max-chars=240)"

@@ -679,3 +679,279 @@ def test_live_cline_storage_sanity():
             pytest.fail(f"Cline session file {sj} failed schema sanity: {e}")
 
     assert tested > 0, "No valid Cline session files could be parsed."
+
+
+# =============================================================================
+# 3. Decision Log Watermark Rollup (SYS1-009)
+# =============================================================================
+
+
+def _make_decision_record(
+    spend_usd: float = 0.001,
+    outcome: str = "short-circuit",
+    gate: str = "tasks-review",
+    task_id: str = "SYS1-009",
+) -> dict:
+    """Create a schema-valid decision-log.jsonl record for tests."""
+    return {
+        "ts": "2026-12-02T14:00:00Z",
+        "branch": "feat/system-one",
+        "task-id": task_id,
+        "workflow": "build",
+        "gate": gate,
+        "provider": "openrouter",
+        "model": "typesafe/jev-latest",
+        "tokens-in": 400,
+        "tokens-out": 60,
+        "spend-usd": spend_usd,
+        "latency-ms": 250,
+        "confidence": None if outcome == "degraded" else 0.94,
+        "http-status": 503 if outcome == "degraded" else 200,
+        "outcome": outcome,
+    }
+
+
+def _write_decision_log(repo_root: Path, records: list[dict], append: bool = False) -> Path:
+    """Write or append JSONL decision records under artefacts/build/metrics/."""
+    log_path = repo_root / "artefacts" / "build" / "metrics" / "decision-log.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "a" if append else "w"
+    with open(log_path, mode, encoding="utf-8") as f:
+        for rec in records:
+            f.write(json.dumps(rec) + "\n")
+    return log_path
+
+
+def test_decisions_watermark_should_sum_delta_calls_and_spend_when_new_records_exist(tmp_path):
+    """Verify extract_decision_delta sums incremental calls and spend from watermark offset."""
+    # Given a repo with 1 prior watermarked record and 3 newly appended healthy records
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    old_records = [_make_decision_record(spend_usd=0.010, outcome="pass")]
+    log_path = _write_decision_log(repo, old_records)
+    prior_offset = log_path.stat().st_size
+    (repo / ".git" / ".decisions-watermark.json").write_text(
+        json.dumps({"byte_offset": prior_offset, "file_size": prior_offset}),
+        encoding="utf-8",
+    )
+    new_records = [
+        _make_decision_record(spend_usd=0.0015, outcome="short-circuit"),
+        _make_decision_record(spend_usd=0.0015, outcome="narrow"),
+        _make_decision_record(spend_usd=0.0010, outcome="pass"),
+    ]
+    _write_decision_log(repo, new_records, append=True)
+
+    # When extract_decision_delta reads from the stored watermark
+    extract_decision_delta = getattr(_mod, "extract_decision_delta", None)
+    assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
+    decision_str, new_watermark = extract_decision_delta(str(repo))
+
+    # Then only the 3 new records are aggregated (3 * 400 in = 1.2K, 3 * 60 out = 180)
+    assert decision_str == "decisions=3/1.2K/180/$0.004"
+    assert new_watermark["byte_offset"] == log_path.stat().st_size
+    assert new_watermark["file_size"] == log_path.stat().st_size
+
+
+def test_decisions_watermark_should_append_degraded_when_delta_contains_degraded_outcome(tmp_path):
+    """Verify /degraded suffix and 4-decimal micro-spend formatting for degraded deltas."""
+    # Given a repo with 2 new records where one has outcome == 'degraded' and spend < $0.001
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    log_path = _write_decision_log(
+        repo,
+        [
+            _make_decision_record(spend_usd=0.0003, outcome="short-circuit"),
+            _make_decision_record(spend_usd=0.0002, outcome="degraded"),
+        ],
+    )
+
+    # When extract_decision_delta runs against the unwatermarked log
+    extract_decision_delta = getattr(_mod, "extract_decision_delta", None)
+    assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
+    decision_str, new_watermark = extract_decision_delta(str(repo))
+
+    # Then the trailer formats tokens and sub-mill spend to 4 decimals with /degraded
+    assert decision_str == "decisions=2/800/120/$0.0005/degraded"
+    assert new_watermark["byte_offset"] == log_path.stat().st_size
+
+
+def test_decisions_watermark_should_omit_rollup_when_log_missing_or_no_new_lines(tmp_path):
+    """Verify extract_decision_delta returns None when no log or zero new records exist."""
+    # Given a repo without decision-log.jsonl
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+
+    # When extract_decision_delta runs with no log file
+    extract_decision_delta = getattr(_mod, "extract_decision_delta", None)
+    assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
+    missing_str, missing_wm = extract_decision_delta(str(repo))
+
+    # Then None is returned with zero byte offset
+    assert missing_str is None
+    assert missing_wm["byte_offset"] == 0
+
+    # Given a decision-log.jsonl whose EOF already matches the stored watermark
+    log_path = _write_decision_log(repo, [_make_decision_record(spend_usd=0.002)])
+    eof_offset = log_path.stat().st_size
+    (repo / ".git" / ".decisions-watermark.json").write_text(
+        json.dumps({"byte_offset": eof_offset, "file_size": eof_offset}),
+        encoding="utf-8",
+    )
+
+    # When extract_decision_delta runs with no new lines appended
+    zero_str, zero_wm = extract_decision_delta(str(repo))
+
+    # Then None is returned and the offset stays at EOF
+    assert zero_str is None
+    assert zero_wm["byte_offset"] == eof_offset
+
+
+def test_decisions_watermark_should_reset_offset_to_zero_when_log_truncated(tmp_path):
+    """Verify watermark resets to byte 0 if decision-log.jsonl shrank below stored offset."""
+    # Given a watermark pointing past the current size of a truncated decision-log.jsonl
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / ".decisions-watermark.json").write_text(
+        json.dumps({"byte_offset": 99999, "file_size": 99999}),
+        encoding="utf-8",
+    )
+    log_path = _write_decision_log(
+        repo,
+        [
+            _make_decision_record(spend_usd=0.002, outcome="pass"),
+            _make_decision_record(spend_usd=0.002, outcome="short-circuit"),
+        ],
+    )
+
+    # When extract_decision_delta detects file_size < byte_offset
+    extract_decision_delta = getattr(_mod, "extract_decision_delta", None)
+    assert extract_decision_delta is not None, "extract_decision_delta is not implemented"
+    decision_str, new_watermark = extract_decision_delta(str(repo))
+
+    # Then it reads from offset 0 and reports the full new file
+    assert decision_str == "decisions=2/800/120/$0.004"
+    assert new_watermark["byte_offset"] == log_path.stat().st_size
+
+
+def test_decisions_watermark_should_inject_and_strip_trailer_when_updating_commit_message(tmp_path):
+    """Verify update_commit_message sets, updates, and strips decisions= on Agent-Session."""
+    # Given a commit message with an Agent-Session trailer
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text(
+        "feat(telemetry): test decisions trailer\n\n"
+        "Body line explaining the change.\n\n"
+        "Tasks: SYS1-009\n"
+        "Agent-Session: tool=cline model=deepseek-v4-flash-0731 agents=python-coder\n\n"
+        "Co-Authored-By: Cline <cline@users.noreply.github.com>\n",
+        encoding="utf-8",
+    )
+
+    # When update_commit_message is called with decision_str
+    updated = update_commit_message(
+        str(msg),
+        "tokens=1.0K/200",
+        tool="cline",
+        model="deepseek-v4-flash-0731",
+        decision_str="decisions=3/1.2K/180/$0.004",
+    )
+
+    # Then Agent-Session contains decisions=3/1.2K/180/$0.004
+    assert updated is True
+    content = msg.read_text(encoding="utf-8")
+    assert "decisions=3/1.2K/180/$0.004" in content
+
+    # When update_commit_message is subsequently called with decision_str=None
+    stripped = update_commit_message(
+        str(msg),
+        "tokens=1.0K/200",
+        tool="cline",
+        model="deepseek-v4-flash-0731",
+        decision_str=None,
+    )
+
+    # Then the stale decisions= field is removed cleanly
+    assert stripped is True
+    content_after = msg.read_text(encoding="utf-8")
+    assert "decisions=" not in content_after
+
+
+def test_decisions_watermark_should_update_watermark_and_omit_second_commit_when_hook_runs(
+    tmp_path, monkeypatch
+):
+    """Verify main() injects decisions=, persists watermark, and omits decisions= on next commit."""
+    import subprocess
+
+    # Given an initialized git repo with synthetic Cline telemetry and 3 new decision records
+    repo = tmp_path.resolve() / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+
+    fake_home = tmp_path.resolve() / "cline"
+    monkeypatch.setenv("CLINE_DATA_DIR", str(fake_home))
+    _make_cline_session(
+        fake_home,
+        "sess001",
+        str(repo),
+        [
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "ok"}],
+                "ts": 1,
+                "modelInfo": {"id": "deepseek/test-model", "provider": "openrouter"},
+                "metrics": {
+                    "inputTokens": 100,
+                    "cacheReadTokens": 0,
+                    "cacheWriteTokens": 0,
+                    "outputTokens": 20,
+                },
+            }
+        ],
+    )
+    log_path = _write_decision_log(
+        repo,
+        [
+            _make_decision_record(spend_usd=0.001, outcome="short-circuit"),
+            _make_decision_record(spend_usd=0.002, outcome="pass"),
+            _make_decision_record(spend_usd=0.001, outcome="narrow"),
+        ],
+    )
+
+    msg1 = repo / "COMMIT_EDITMSG_1"
+    msg1.write_text(
+        "feat(telemetry): first commit\n\n"
+        "Body line.\n\n"
+        "Tasks: SYS1-009\n"
+        "Agent-Session: tool=cline model=test-model agents=python-coder\n\n"
+        "Co-Authored-By: Cline <cline@users.noreply.github.com>\n",
+        encoding="utf-8",
+    )
+
+    # When the prepare-commit-msg hook runs for the first commit
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "argv", ["prepare-commit-msg.py", str(msg1)])
+    _mod.main()
+
+    # Then decisions=3/1.2K/180/$0.004 is injected and .git/.decisions-watermark.json advances to EOF
+    assert "decisions=3/1.2K/180/$0.004" in msg1.read_text(encoding="utf-8")
+    wm_path = repo / ".git" / ".decisions-watermark.json"
+    assert wm_path.exists()
+    wm_data = json.loads(wm_path.read_text(encoding="utf-8"))
+    assert wm_data["byte_offset"] == log_path.stat().st_size
+
+    # Given a second commit message with no new decision-log.jsonl records
+    msg2 = repo / "COMMIT_EDITMSG_2"
+    msg2.write_text(
+        "feat(telemetry): second commit\n\n"
+        "Body line.\n\n"
+        "Tasks: SYS1-009\n"
+        "Agent-Session: tool=cline model=test-model agents=python-coder\n\n"
+        "Co-Authored-By: Cline <cline@users.noreply.github.com>\n",
+        encoding="utf-8",
+    )
+
+    # When the prepare-commit-msg hook runs for the second commit
+    monkeypatch.setattr(sys, "argv", ["prepare-commit-msg.py", str(msg2)])
+    _mod.main()
+
+    # Then decisions= is omitted from the second commit message
+    assert "decisions=" not in msg2.read_text(encoding="utf-8")

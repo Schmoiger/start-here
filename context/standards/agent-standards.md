@@ -35,8 +35,9 @@ Agents read from input standards and write to output artefacts. For full directo
 | `/context/` | Input standards and rules for agents to follow | Persistent; version controlled |
 | `{service}/artefacts/` | Service-specific working outputs (bugs, tasks, test results) | Persistent; version controlled |
 | `/artefacts/` | System-wide artefacts (architecture, requirements, API contracts) | Persistent; version controlled |
+| `.tmp/` | Ephemeral agent scratch files (temporary scripts, redirected outputs, commit message drafts) | Ephemeral; gitignored |
 
-**Workflow**: Agents read standards from `/context/` and write outputs to `{service}/artefacts/` for service-specific work or `/artefacts/` for system-wide artefacts. All artefacts are version controlled and do not require promotion.
+**Workflow**: Agents read standards from `/context/` and write persistent outputs to `{service}/artefacts/` for service-specific work or `/artefacts/` for system-wide artefacts. All persistent artefacts are version controlled and do not require promotion. Ephemeral scratch files (including subagent commit message drafts at `.tmp/{task-id}_commit_msg.txt`) live in workspace-local gitignored `.tmp/`, never OS `/tmp/`.
 
 ---
 
@@ -82,6 +83,8 @@ To operate autonomously but safely, agents shall adhere to the following behavio
 
 Agents shall adhere strictly to the version control and commit strategies defined in `context/rules/workspace-conventions.md` and follow the procedural guidance in `context/skills/agent-workflows.md`.
 
+Subagents shall not run `git commit` directly; instead, they write commit message drafts to workspace-local gitignored `.tmp/{task-id}_commit_msg.txt` (never OS `/tmp/`) and return the changed file list and message path to the orchestrator.
+
 ### 4.5. Agent Handoffs
 
 Agents shall communicate context and status through structured handoff documents to enable coordination.
@@ -110,6 +113,7 @@ Agents shall communicate context and status through structured handoff documents
 *   The agent shall store all tests in a `tests/` directory within the project.
 *   The agent shall store all scripts used for automation in a `scripts/` directory.
 *   The agent shall store all test results and build artefacts in the `{service}/artefacts/` directory within the project.
+*   The agent shall place ephemeral scratch files (temporary scripts, redirected command outputs, and subagent commit message drafts at `.tmp/{task-id}_commit_msg.txt`) in the workspace-local gitignored `.tmp/` directory rather than OS `/tmp/`.
 
 ---
 

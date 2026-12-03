@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+from context.scripts.validators import secrets as secrets_validator
+from context.scripts.validators.secrets import (
+    main as secrets_main,
+)
 from context.scripts.validators.secrets import (
     scan_file_for_secrets,
 )
@@ -1064,6 +1068,161 @@ class TestSecrets:
         assert len(violations) == 1
         assert ".env files with credentials are strictly forbidden" in violations[0]
 
+    @staticmethod
+    def _init_git_repo(repo_dir: Path) -> None:
+        subprocess.run(["git", "init"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "config", "user.email", "tester@example.com"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Tester"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+        (repo_dir / ".gitignore").write_text(".env\n.env.*\n!.env.template\n")
+        subprocess.run(["git", "add", ".gitignore"], cwd=repo_dir, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: initial commit"],
+            cwd=repo_dir,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_secrets_env_should_accept_gitignored_local_env_when_scanning_repo(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that a local gitignored .env with credentials is accepted."""
+        # Given a git repository ignoring .env and a local .env with an API key
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the .env file directly and scanning the full repository
+        file_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then zero violations are reported and the validator exits 0
+        assert file_violations == []
+        assert exit_code == 0
+
+    def test_secrets_env_should_reject_env_when_staged_with_git_add_force(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that staging a gitignored .env via git add -f is rejected."""
+        # Given a git repository with a gitignored .env containing credentials
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+
+        # When untracked it is accepted, then when force-staged via git add -f
+        assert scan_file_for_secrets(env_file) == []
+        subprocess.run(["git", "add", "-f", ".env"], cwd=tmp_path, check=True, capture_output=True)
+        monkeypatch.setattr(sys, "argv", ["secrets.py", str(env_file)])
+        staged_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then the staged .env is rejected with non-zero violations and exit code 1
+        assert len(staged_violations) > 0
+        assert exit_code == 1
+
+    def test_secrets_env_should_reject_env_when_tracked_in_git(self, tmp_path, monkeypatch):
+        """Test that a git-tracked .env file containing credentials is rejected."""
+        # Given a git repository with a tracked .env committed to history
+        self._init_git_repo(tmp_path)
+        env_file = tmp_path / ".env"
+        env_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        subprocess.run(["git", "add", "-f", ".env"], cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: track env"],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the tracked .env file and repository
+        tracked_violations = scan_file_for_secrets(env_file)
+        exit_code = secrets_main()
+
+        # Then the tracked .env is rejected with non-zero violations and exit code 1
+        assert len(tracked_violations) > 0
+        assert exit_code == 1
+
+    def test_secrets_env_should_accept_empty_template_and_reject_populated_template(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that .env.template allows empty placeholders but rejects real keys."""
+        # Given a committed .env.template with empty placeholder values
+        self._init_git_repo(tmp_path)
+        template_file = tmp_path / ".env.template"
+        template_file.write_text('OPENROUTER_API_KEY=""\nOPENAI_API_KEY=""\n')
+        subprocess.run(
+            ["git", "add", ".env.template"], cwd=tmp_path, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "commit", "--no-verify", "-m", "chore: add env template"],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning the empty template, then after writing a real API key
+        empty_violations = scan_file_for_secrets(template_file)
+        empty_exit_code = secrets_main()
+        template_file.write_text(
+            'OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n'
+        )
+        populated_violations = scan_file_for_secrets(template_file)
+        populated_exit_code = secrets_main()
+
+        # Then empty placeholders pass and a real key in .env.template is rejected
+        assert empty_violations == []
+        assert empty_exit_code == 0
+        assert len(populated_violations) > 0
+        assert populated_exit_code == 1
+
+    def test_secrets_env_should_reject_hardcoded_secrets_when_in_py_or_ts_sources(
+        self, tmp_path, monkeypatch
+    ):
+        """Test that hardcoded secrets in .py and .ts source files remain rejected."""
+        # Given a repository with hardcoded API keys in Python and TypeScript files
+        self._init_git_repo(tmp_path)
+        src_dir = tmp_path / "src"
+        src_dir.mkdir(parents=True)
+        py_file = src_dir / "app.py"
+        py_file.write_text('OPENROUTER_API_KEY = "sk-or-v1-1234567890abcdef1234567890abcdef"\n')
+        ts_file = src_dir / "client.ts"
+        ts_file.write_text(
+            'export const api_key = "sk-or-v1-1234567890abcdef1234567890abcdef";\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["secrets.py"])
+
+        # When scanning both source files and the repository
+        py_violations = scan_file_for_secrets(py_file)
+        ts_violations = scan_file_for_secrets(ts_file)
+        exit_code = secrets_main()
+
+        # Then both source files produce violations and the validator exits 1
+        assert len(py_violations) > 0
+        assert len(ts_violations) > 0
+        assert exit_code == 1
+
 
 class TestSubrepoFreshness:
     """Tests for subrepo freshness validator."""
@@ -1273,3 +1432,281 @@ class TestLoggingTemplateDocs:
         """Test that the agent template points at the schema instead of restating it."""
         text = (self.TEMPLATES / "agent-template.md").read_text()
         assert "context/templates/logging-template.md" in text
+
+
+class TestDecisionsTrailer:
+    """Tests for Agent-Session decisions= trailer validation (SYS1-010 / REQ-TEL-003)."""
+
+    @staticmethod
+    def _commit_msg(agent_session_line: str) -> str:
+        return (
+            "feat(decisions): record decision telemetry\n\n"
+            "Implements Sys1 decision telemetry trailer validation.\n\n"
+            "Tasks: SYS1-010\n"
+            f"{agent_session_line}\n"
+            "Co-Authored-By: Cursor <cursor@cursor.com>\n"
+        )
+
+    def test_decisions_trailer_should_accept_canonical_and_omitted_when_commit_msg_valid(self):
+        """Canonical Agent-Session trailers accept optional decisions= and remain backwards-compatible."""
+        # Given canonical Agent-Session lines with healthy, degraded, and omitted decisions= fields
+        valid_trailers = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=1 tokens=8.2K/5.1K decisions=14/5.6K/840/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K decisions=3/1.2K/180/$0.001/degraded",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.0003",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
+        ]
+
+        # When validating each commit message
+        results = [validate_commit_message(self._commit_msg(line)) for line in valid_trailers]
+
+        # Then every valid canonical trailer passes with no error
+        for trailer, (is_valid, error) in zip(valid_trailers, results, strict=True):
+            assert is_valid, f"Expected valid canonical trailer '{trailer}' to pass: {error}"
+            assert error == ""
+
+    def test_decisions_trailer_should_accept_hook_appended_form_when_decisions_present(self):
+        """Hook-appended Agent-Session trailers accept optional decisions= with or without /degraded."""
+        # Given hook-appended Agent-Session lines with healthy, degraded, and omitted decisions=
+        hook_trailers = [
+            "Agent-Session: agents=python-coder dispatch=human interactions=2 approvals=0 tool=cursor model=sonnet tokens=35.01M/47.2K decisions=14/5.6K/840/$0.004",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=3/1.2K/180/$0.001/degraded",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=3/$0.001/degraded",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet tokens=35.01M/47.2K",
+        ]
+
+        # When validating each hook-appended commit message
+        results = [validate_commit_message(self._commit_msg(line)) for line in hook_trailers]
+
+        # Then every hook-appended trailer passes with no error
+        for trailer, (is_valid, error) in zip(hook_trailers, results, strict=True):
+            assert is_valid, f"Expected valid hook-appended trailer '{trailer}' to pass: {error}"
+            assert error == ""
+
+    def test_decisions_trailer_should_accept_valid_and_reject_malformed_when_run_via_cli(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """CLI commit-msg subcommand accepts valid/omitted decisions= and rejects malformed tokens."""
+        # Given commit message files with valid, omitted, and malformed decisions= tokens
+        valid_cases = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/5.6K/840/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=3/1.2K/180/$0.001/degraded",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder tokens=8.2K/5.1K",
+        ]
+        malformed_cases = [
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=bad",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/1.2K/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=abc/$0.004",
+            "Agent-Session: tool=cursor model=sonnet agents=python-coder decisions=14/$0.004/other",
+            "Agent-Session: agents=python-coder tool=cursor model=sonnet decisions=bad",
+        ]
+        monkeypatch.chdir(tmp_path)
+
+        # When validating valid and malformed commit messages via workspace_conventions.py commit-msg
+        for idx, trailer in enumerate(valid_cases):
+            msg_file = tmp_path / f"valid_{idx}.txt"
+            msg_file.write_text(self._commit_msg(trailer))
+            monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "commit-msg", str(msg_file)])
+            exit_code = workspace_conventions_main()
+            capsys.readouterr()
+            # Then valid and omitted decisions= trailers exit 0
+            assert exit_code == 0, f"Expected exit 0 for valid trailer: {trailer}"
+
+        for idx, trailer in enumerate(malformed_cases):
+            msg_file = tmp_path / f"invalid_{idx}.txt"
+            msg_file.write_text(self._commit_msg(trailer))
+            monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "commit-msg", str(msg_file)])
+            exit_code = workspace_conventions_main()
+            stderr = capsys.readouterr().err
+            # Then malformed decisions= trailers exit 1 with format error
+            assert exit_code == 1, f"Expected exit 1 for malformed trailer: {trailer}"
+            assert "Invalid Agent-Session format" in stderr
+
+
+class TestDecisionLogValidation:
+    """Tests for decision-log.jsonl validation in workspace_conventions (SYS1-010 / REQ-TEL-001)."""
+
+    @staticmethod
+    def _decision_record(**overrides):
+        record = {
+            "ts": "2026-12-02T12:05:12Z",
+            "branch": "feat/system-one",
+            "task-id": "BUILD-001",
+            "workflow": "build",
+            "gate": "tasks-review",
+            "provider": "openrouter",
+            "model": "typesafe/jev-latest",
+            "tokens-in": 412,
+            "tokens-out": 68,
+            "spend-usd": 0.0003,
+            "latency-ms": 385,
+            "confidence": 0.94,
+            "http-status": 200,
+            "outcome": "short-circuit",
+        }
+        record.update(overrides)
+        return record
+
+    def test_decision_log_should_pass_all_valid_outcomes_when_kebab_case_schema_complete(
+        self, tmp_path
+    ):
+        """decision-log.jsonl accepts all 6 valid outcomes while preserving session-log.jsonl validation."""
+        # Given artefacts/build/metrics/decision-log.jsonl covering every valid outcome and a session-log.jsonl
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        records = [
+            self._decision_record(outcome="short-circuit", confidence=0.94, **{"http-status": 200}),
+            self._decision_record(outcome="narrow", confidence=0.82, **{"http-status": None}),
+            self._decision_record(outcome="escalate", confidence=0.45, **{"http-status": 200}),
+            self._decision_record(outcome="pass", confidence=1.0, **{"http-status": 200}),
+            self._decision_record(outcome="block", confidence=0.0, **{"http-status": 200}),
+            self._decision_record(
+                outcome="degraded",
+                confidence=None,
+                **{"spend-usd": 0.0, "http-status": 402},
+            ),
+        ]
+        decision_log.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+        session_log = metrics_dir / "session-log.jsonl"
+        session_log.write_text(
+            json.dumps(
+                {
+                    "ts": "2026-12-02T12:00:00Z",
+                    "task": "SYS1-010",
+                    "agent": "harness-analyst",
+                    "event": "start",
+                    "tokens": {"in": 100, "out": 20, "source": "api_response"},
+                }
+            )
+            + "\n"
+        )
+
+        # When validating both metrics files
+        decision_errors = validate_metrics_file(decision_log)
+        session_errors = validate_metrics_file(session_log)
+
+        # Then both decision-log.jsonl and session-log.jsonl pass with zero errors
+        assert decision_errors == [], f"Expected no decision-log errors, got: {decision_errors}"
+        assert session_errors == [], f"Expected no session-log errors, got: {session_errors}"
+
+    def test_decision_log_should_pass_via_cli_metrics_and_autodetect_when_valid(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """CLI metrics subcommand and bare path auto-detection accept valid decision-log.jsonl."""
+        # Given a valid decision-log.jsonl under artefacts/build/metrics/
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        decision_log.write_text(json.dumps(self._decision_record()) + "\n")
+        monkeypatch.chdir(tmp_path)
+
+        # When validating via explicit 'metrics' subcommand and bare path auto-detect
+        monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", "metrics", str(decision_log)])
+        explicit_code = workspace_conventions_main()
+        capsys.readouterr()
+
+        monkeypatch.setattr(sys, "argv", ["workspace_conventions.py", str(decision_log)])
+        autodetect_code = workspace_conventions_main()
+        capsys.readouterr()
+
+        # Then both CLI invocations exit 0
+        assert explicit_code == 0
+        assert autodetect_code == 0
+
+    def test_decision_log_should_reject_missing_required_field_when_kebab_case_field_omitted(
+        self, tmp_path
+    ):
+        """Missing any required 14-field kebab-case property fails with the field named."""
+        # Given decision-log.jsonl files each missing one required kebab-case field
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        for omitted in ("spend-usd", "task-id", "outcome"):
+            record = self._decision_record()
+            del record[omitted]
+            decision_log.write_text(json.dumps(record) + "\n")
+
+            # When validating the incomplete decision-log.jsonl
+            errors = validate_metrics_file(decision_log)
+
+            # Then validation fails and reports the missing kebab-case field
+            assert any(omitted in e for e in errors), (
+                f"Expected error mentioning missing field '{omitted}', got: {errors}"
+            )
+
+    def test_decision_log_should_reject_invalid_outcome_when_not_in_allowed_enum(self, tmp_path):
+        """An outcome outside short-circuit/narrow/escalate/pass/block/degraded is rejected."""
+        # Given a decision-log.jsonl record with an invalid outcome value
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+        decision_log.write_text(json.dumps(self._decision_record(outcome="approved")) + "\n")
+
+        # When validating decision-log.jsonl
+        errors = validate_metrics_file(decision_log)
+
+        # Then validation fails mentioning 'outcome'
+        assert any("outcome" in e.lower() for e in errors), (
+            f"Expected error mentioning invalid outcome, got: {errors}"
+        )
+
+    def test_decision_log_should_reject_invalid_confidence_when_out_of_range_or_null_non_degraded(
+        self, tmp_path
+    ):
+        """Confidence must be within [0.0, 1.0], or null only when outcome is degraded."""
+        # Given records with out-of-range confidence and null confidence on a non-degraded record
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        for bad_record in (
+            self._decision_record(confidence=1.5),
+            self._decision_record(confidence=-0.1),
+            self._decision_record(outcome="pass", confidence=None),
+        ):
+            decision_log.write_text(json.dumps(bad_record) + "\n")
+
+            # When validating decision-log.jsonl
+            errors = validate_metrics_file(decision_log)
+
+            # Then validation fails mentioning 'confidence'
+            assert any("confidence" in e.lower() for e in errors), (
+                f"Expected error mentioning confidence for {bad_record}, got: {errors}"
+            )
+
+    def test_decision_log_should_reject_invalid_timestamp_and_non_numeric_counts_when_malformed(
+        self, tmp_path
+    ):
+        """Malformed ISO 8601 UTC timestamps and non-numeric token/spend fields are rejected."""
+        # Given records with a non-UTC timestamp and non-numeric tokens-in / spend-usd values
+        metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
+        metrics_dir.mkdir(parents=True)
+        decision_log = metrics_dir / "decision-log.jsonl"
+
+        decision_log.write_text(
+            json.dumps(self._decision_record(ts="2026-12-02 12:05:12")) + "\n"
+        )
+        # When validating the bad timestamp record
+        ts_errors = validate_metrics_file(decision_log)
+        # Then an error mentioning timestamp / ts is returned
+        assert any("timestamp" in e.lower() or "'ts'" in e for e in ts_errors), (
+            f"Expected timestamp error, got: {ts_errors}"
+        )
+
+        decision_log.write_text(
+            json.dumps(self._decision_record(**{"tokens-in": "many", "spend-usd": "free"})) + "\n"
+        )
+        # When validating non-numeric token/spend fields
+        num_errors = validate_metrics_file(decision_log)
+        # Then errors mention the non-numeric fields
+        assert any("tokens-in" in e for e in num_errors), (
+            f"Expected tokens-in error, got: {num_errors}"
+        )
+        assert any("spend-usd" in e for e in num_errors), (
+            f"Expected spend-usd error, got: {num_errors}"
+        )

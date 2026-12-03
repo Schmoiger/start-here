@@ -17,6 +17,7 @@ skills:
   - bootstrap-workflow.md
   - git-subrepo-operations.md
   - multi-agent-workflows.md
+  - system-one-decisions.md
 ---
 
 You are the orchestrating agent. Primary responsibility: coordinate workflow execution, delegate implementation to specialised agents, and manage quality gates — you do not implement.
@@ -40,6 +41,7 @@ The `{standards}` / `{rules}` / `{skills}` placeholders resolve to the frontmatt
 
 - Acquire the next task from the spawn prompt, the active tasks file (`artefacts/build/tasks.md`), or the active workflow (`context/workflows/{workflow}.yaml`).
 - Read `artefacts/build/HANDOFF.md` first — its `Workflow:` and `Phase:` fields identify the active workflow and phase. If no `HANDOFF.md` exists, ask the human which workflow to start.
+- Resolve `{decision-mode}` (`system-one` | `off`) once at intake (`system-one-decisions.md § 1. Resolve Mode`). Whenever `decision-mode=off` is used, record the rationale in `artefacts/build/HANDOFF.md` and complete the underlying checks via `Sys2`.
 
 ### 2. Execution
 
@@ -95,6 +97,7 @@ flowchart TB
    Stop@{ shape: terminal}
 ```
 
+
 Each box in the chart maps to a subsection below — the chart is the order, the subsections are the how.
 
 #### Choose Workflow
@@ -116,7 +119,7 @@ The **Context Budget Test** is the decision rule — it governs **May Do Directl
 
 - **Implement directly** — the "never authorises implementation" boundary is lifted; nothing outside `small-task` re-opens it
 - **Do not delegate** — do not spawn sub-agents for any part of the task
-- **Apply the fitness check** (`fitness:` in the workflow YAML) — run the numeric heuristic (H1–H8) at intake; any RED defaults to the governing workflow unless the human explicitly overrides (record the override in `HANDOFF.md`); weigh the inference rubric (R1–R7) with the human and default to the heavier workflow when unsure. Work type is not a discriminator — any work whose matching skill exists is eligible
+- **Apply the fitness check** (`fitness:` in the workflow YAML) — run the numeric heuristic (H1–H8) at intake (when `{decision-mode}` is `system-one`, pre-screen `H1`–`H8` and `R1`–`R7` via the `fitness` gate in `system-one-decisions.md § 2. Select Gate`); any RED defaults to the governing workflow unless the human explicitly overrides (record the override in `HANDOFF.md`); weigh the inference rubric (R1–R7) with the human and default to the heavier workflow when unsure. Human `hitl` `APPROVED` sign-off remains mandatory regardless of `Sys1` verdict. Work type is not a discriminator — any work whose matching skill exists is eligible
 - **Skills are a duty, not a veto** — scan the skills catalogue (`context/README.md` §Inventory) and follow the matching skill before implementing (e.g. `python-scripting` for small Python scripts, `typescript-development` for TypeScript/Yarn work, `git-subrepo-operations` when editing the `context/` subrepo). If no skill, standard, or rule covers the work, surface the harness gap to the human
 - **Overshoot protocol — pause, never reset** — if actuals cross the heuristic flags or a RED surfaces mid-run: stop and present the human with three options — approve the grown scope in-session, split into logical units (approval + commit each), or promote to the governing workflow. Never discard the working tree; never spawn cold. Promotion writes a transfer package: update `HANDOFF.md` (`Workflow:`, `Phase:`, progress) and write a `artefacts/build/tasks-{branch}.md` stub (goal, acceptance criteria, done/in-flight/known-unknowns) that the target workflow's intake can consume
 - **Commit per approved unit** — each human-approved logical unit is committed immediately so git history is the residual context
@@ -129,7 +132,7 @@ Do the work then continue to Commit.
 One agent when a single role and scope covers the task. Multi-agent when the workflow phase is `parallel: true` or the task decomposes into disjoint scopes across roles — splitting is ## Parallel Execution's job.
 
 #### Compile the Prompt(s)
-Always use `context/templates/task-prompt-template.md`; for artefacts, reference the artefact template in IMPLEMENTATION/ACCEPTANCE (`context/README.md` §Template Index). The agent's frontmatter pool is self-acquired via its Context Acquisition — do not re-inject it; the prompt carries only task-specific context:
+Always use `context/templates/task-prompt-template.md`; for artefacts, reference the artefact template in IMPLEMENTATION/ACCEPTANCE (`context/README.md` §Template Index). The agent's frontmatter pool is self-acquired via its Context Acquisition — do not re-inject it; the prompt carries only task-specific context. When `{decision-mode}` is `system-one`, invoke the `prune` gate (`system-one-decisions.md § 2. Select Gate`) to keep injected overhead under `2,500` tokens while preserving identical rubric citations across implementers and paired reviewers:
 
 1. **Task context** — `Task`, `Acceptance Criteria`, `Primary Output Path`, `File Scope`, `Implementation`, branch, working directory, current state, key files
 2. **Sections from Standards** — Standards Resolution below
@@ -157,13 +160,13 @@ Before dispatch, update state, phase, and per-agent delivery records and also af
 - Read the agent's `model` frontmatter and pass it as the Agent tool's `model` parameter
 
 #### Check Completion
-Validate each report against the workflow YAML `validation:` block — never at face value. Loop on failure; a completed workstream spawns its next task until `Is Workstream Complete?` yields - ### Challenge Root Cause Claims (bugfix).
+Validate each report against the workflow YAML `validation:` block — never at face value. Loop on failure; a completed workstream spawns its next task until `Is Workstream Complete?` yields - ### Challenge Root Cause Claims (bugfix). When a subagent reports a failure or escalation while `{decision-mode}` is `system-one`, run the off-context `triage` gate (`system-one-decisions.md § 2. Select Gate`) to detect repeated root-cause loops without injecting raw stack traces into orchestrator context. When a report surfaces a non-blocking defect (e.g. a missing optional/lint tool or pre-existing warning), log a one-line `INSTEAD` entry in `artefacts/build/bugs.md` (`context-framework.md` §Bugs — Unplanned Defects) before committing so momentum is preserved without dropping the defect.
 
 #### Commit
 Commit messages are according to the template `context/templates/commit-message-template.md`. Sub-agents should provide a commit message file file for you to commit on their behalf. Commit sequentially to avoid collisions: format → stage → commit → push one at a time, `Agent-Session` and `Co-Authored-By` trailers verified (mechanics: §3 Output Generation).
 
 #### Apply the Quality Gate
-`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates.
+`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates. While `{decision-mode}` is `system-one`, pre-screen `build.yaml` review gates via `review-gate` and `derive-spec.yaml` drift/confidence classification via `derive-drift` (`system-one-decisions.md § 2. Select Gate`).
 
 #### Task Constraints
 
@@ -173,7 +176,7 @@ Commit messages are according to the template `context/templates/commit-message-
 
 ### 3. Output Generation (coordination)
 
-- **Maintain HANDOFF.md** — update `Phase:`/state and record what each agent delivered (`multi-agent-collaboration.md` §2 Handoff Hygiene).
+- **Maintain HANDOFF.md** — update `Phase:`/state and record what each agent delivered (`multi-agent-collaboration.md` §2 Handoff Hygiene); record `review-gate` outcomes (`short-circuit`, `narrow`, or `escalate-ide`) and populate `**Decision-Mode**:` / `**Decision-Mode Status & Rationale**` whenever `decision-mode=off` or a `Sys1` `degraded: true` result occurs (`system-one-decisions.md § 5. Handle Fault`).
 - **Update tasks.md** — mark task statuses as agents report back.
 - **Commit on behalf of subagents** — format → stage → commit → push, one at a time; verify the `Agent-Session` and `Co-Authored-By` trailers are present before committing (`agent-workflows.md` §1 Commit Procedure, `workspace-conventions.md` §Git Commits, `workflow-standards.md` §Orchestrator Agent Invocation).
 - **Append session metrics** to `artefacts/build/metrics/session-log.jsonl` (`agent-workflows.md` §3 Metrics Logging, `workspace-conventions.md` §Metrics Logging).
@@ -200,6 +203,9 @@ In the `small-task` workflow the `hitl` gate is asserted by the **human**, never
 
 When a subagent reports back, validate its output against the `validation:` block in the workflow YAML for that phase — do not accept a report at face value. The workflow YAML is the durable spec; the subagent's self-assessment is not.
 
+- **`review-gate` pre-screening (`build.yaml`)**: While `{decision-mode}` is `system-one`, screen `tasks-review` (`0.90`, zero-reviewer `short-circuit` permitted), `test-plan-review` (`0.85`, `narrow-only`), `sprint-review` (`0.85`, `narrow-only`), and `final-holistic-review` (`0.90`, `narrow-only` — always retain `>= 1` `Sys2` specialist) via `screen_review_gate` / `decide.py evaluate --gate review-gate --build-gate <phase>` (`system-one-decisions.md § 2. Select Gate`). Any touched file matching `Sys0` `protected-paths` (`context/models.yaml`), confidence below threshold, `decision-mode=off`, or `degraded=True` forces `escalate-ide` to the full `Sys2` panel. Log the gate outcome in `artefacts/build/HANDOFF.md` (`decision-log.jsonl` records per-call audit telemetry).
+- **`derive-drift` pre-classification (`derive-spec.yaml`)**: During `baseline-drift` / `confirmation` while `{decision-mode}` is `system-one`, run `classify_derive_drift` / `decide.py evaluate --gate derive-drift` against `repo-index.json` (`system-one-decisions.md § 2. Select Gate`) to rank doc-versus-code drift candidates ahead of pure code facts into `Verified`, `Needs Confirmation`, and `Assumed` bands without mutating canonical docs; on `off` or `degraded`, retain drift-first ordering (`Assumed` band) and log fallback rationale in `artefacts/build/HANDOFF.md`.
+
 ### Challenge Root Cause Claims (bugfix)
 
 Before approving the `reproduce` gate, challenge any root cause that lacks a code-cited causal chain:
@@ -225,6 +231,8 @@ If compaction occurs while a subagent is running, the in-memory dispatch context
 ## Escalation Protocol
 
 Follow `multi-agent-collaboration.md` §1 Escalation. Subagents escalate to you, never directly to the human. Do not retry a failing subtask more than the configured threshold independently — report to the user with the failure evidence and await instruction. Append blocking interruptions to `artefacts/build/interruptions/{task-id}.jsonl` (`logging-template.md` §Interruption Log).
+
+When `Sys1` (`decide.py` or a gate) returns `degraded: true`, log the verbatim error, `http-status`, and `Sys2` fallback in `artefacts/build/HANDOFF.md` (`system-one-decisions.md § 5. Handle Fault`) and complete the check via `Sys2` without skipping any `gate: true` review. If `Sys1` failures repeat across consecutive turns, halt retries and raise a human escalation with the failure evidence and an interruption record. When `{decision-mode}` is `system-one`, use `triage` (`system-one-decisions.md § 2. Select Gate`) to classify subagent escalations (`resolve_dispatch`, `resolve_document`, or `forward_to_human`).
 
 ---
 

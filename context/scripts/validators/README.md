@@ -14,14 +14,14 @@ Additionally, this directory hosts standalone utility validators for repository 
 
 | Rule File | Validator Script | Enforced Invariants |
 |---|---|---|
-| [`workspace-conventions.md`](../../rules/workspace-conventions.md) | `workspace_conventions.py` | Conventional commit message format (`{type}({scope}): {desc}`), `Agent-Session` trailer, metrics JSONL schema, interruption log schema and one-log-per-task naming, output directory structure and file naming |
+| [`workspace-conventions.md`](../../rules/workspace-conventions.md) | `workspace_conventions.py` | Conventional commit message format (`{type}({scope}): {desc}`), `Agent-Session` trailer (including `decisions=`), metrics JSONL schemas (`session-log.jsonl`, `decision-log.jsonl`), interruption log schema and one-log-per-task naming, output directory structure and file naming |
 | [`tech-writing.md`](../../rules/tech-writing.md) | `tech_writing.py` | British English spelling (`-ise`, `-our`, `-re`, `licence`, `artefact`), date format DD/MM/YYYY, EARS requirement syntax (`requirements.md`, `user-stories.md`) |
 | [`ui-dev.md`](../../rules/ui-dev.md) | `ui_dev.py` | Prohibit `!important`, prohibit raw hex colour codes, single `index.css`, DaisyUI semantic tokens, Heroicons barrel, spacing scale |
 | [`supabase-operations.md`](../../skills/supabase-operations.md) §1 (skill) | `supabase.py` | Prohibit Supabase client imports outside database service / stores, require `schema_migrations` audit insert in SQL migrations |
 | [`testing.md`](../../rules/testing.md) | `testing.py` | Assert on outcomes, not interactions; prohibit interaction-based assertions (`mock.assert_called_once_with`) on internal collaborators |
 | [`typescript-environment.md`](../../rules/typescript-environment.md) | `typescript_environment.py` | Prohibit `package-lock.json` (enforce `yarn.lock`), require strict compiler options in `tsconfig.json`, check root `package.json` workspaces |
 | [`ui-testing.md`](../../rules/ui-testing.md) | `ui_testing.py` | Prohibit full `puppeteer` (require `puppeteer-core`), prohibit `playwright` and `cypress` in `package.json` dependencies |
-| [`secrets.md`](../../rules/secrets.md) | `secrets.py` | Scan for hardcoded credentials, API keys, private key blocks, `.env` files with credentials, secrets outside `/secrets/` |
+| [`secrets.md`](../../rules/secrets.md) | `secrets.py` | Scan for hardcoded credentials, API keys, private key blocks, git-tracked or staged `.env` files (gitignored local `.env` and `.env.template` permitted), secrets outside `/secrets/` |
 
 ### Excluded Rules (Tool Execution & Runtime Behaviour)
 
@@ -61,8 +61,11 @@ Run individual rule validators:
 # Validate commit message
 uv run python context/scripts/validators/workspace_conventions.py commit-msg .git/COMMIT_EDITMSG
 
-# Validate metrics log
+# Validate session metrics log
 uv run python context/scripts/validators/workspace_conventions.py metrics artefacts/build/metrics/session-log.jsonl
+
+# Validate System-One decision metrics log
+uv run python context/scripts/validators/workspace_conventions.py metrics artefacts/build/metrics/decision-log.jsonl
 
 # Validate interruption log (schema: context/templates/logging-template.md § Interruption Log)
 uv run python context/scripts/validators/workspace_conventions.py interruptions artefacts/build/interruptions/TASK-004.jsonl
@@ -127,8 +130,11 @@ uv run pre-commit run --all-files
 Validates invariants from `context/rules/workspace-conventions.md`.
 
 - **Commit Messages**: `{type}({scope}): {description}` subject, max 72 chars, imperative mood, lowercase alphanumeric scope; explanatory body required (trailers only are rejected).
-- **Agent Trailers**: Validates `Agent-Session: tool=... model=... agents=...` and ensures `Co-Authored-By:` is present.
-- **Metrics Logging**: Ensures JSONL entries in `artefacts/build/metrics/` match schema (`ts`, `task`, `agent`, `event`, `tokens`), valid events (`start`, `handoff`, `escalate`, `complete`, `blocked`), and `to` field for handoffs. Metrics logs are build records, so a repository-root `metrics/` path is rejected.
+- **Agent Trailers**: Validates `Agent-Session: tool=... model=... agents=...` (plus optional hook-owned `tokens=...` and `decisions=<calls>/<in>/<out>/$<usd>[/degraded]`) and ensures `Co-Authored-By:` is present. `decisions=` is injected by `prepare-commit-msg.py` from `artefacts/build/metrics/decision-log.jsonl` via `.git/.decisions-watermark.json` when `calls > 0` (omitted when 0 calls occurred); remove any hand-typed `decisions=` token if `commit-msg` rejects it.
+- **Metrics Logging**: Dispatches by filename in `artefacts/build/metrics/`:
+  - `session-log.jsonl`: validates `ts`, `task`, `agent`, `event` (`start`, `handoff`, `escalate`, `complete`, `blocked`), `tokens`, and `to` for handoffs.
+  - `decision-log.jsonl`: validates the 14-field `kebab-case` schema (`ts` ISO 8601 UTC, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence` in `[0.0, 1.0]` or `null` when `outcome == "degraded"`, `http-status` int or `null`, `outcome` in `short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
+  - Metrics logs are build records, so a repository-root `metrics/` path is rejected. There is no pre-commit diff blocker on `.agent-targets` or `tasks-*.md` (`decision-mode` adherence is governed by workflow DoD and `HANDOFF.md`).
 - **Interruption Logging**: Ensures logs in `artefacts/build/interruptions/` follow the schema in `context/templates/logging-template.md` § Interruption Log: `id`, `ts` (ISO 8601 UTC), `agent` (no `@`), `task_id`, and `type` (`question`, `tool_approval`, `escalation`, `resolution`), plus the per-type fields. Outcome fields may be `null` when a record is written at the moment of blocking, provided a `resolution` record later references it via `ref`. Record ids must be unique, `ref` must resolve within the same log, and the filename stem must equal the `task_id` — one rolling log per task, so legacy `{agent-name}-{task-id}-{timestamp}.jsonl` names fail.
 - **Output Locations**: Verifies outputs land in designated directories (`artefacts/`, `secrets/`, `services/{name}/tests/`) with standard naming (`v2-{task-id}-results.txt`).
 
@@ -192,8 +198,10 @@ Validates invariants from `context/rules/ui-testing.md`.
 Validates invariants from `context/rules/secrets.md`.
 
 - Scans source files and staged changes for committed secrets, API keys, and private key blocks (`BEGIN PRIVATE KEY`).
-- Flags any `.env` files containing credentials.
-- Enforces that API keys and service accounts must live in `/secrets/*.json` (gitignored).
+- Permits gitignored, untracked local `.env` files (seeded from `.env.template` for `direnv` and `env_loader.py`) and committed `.env.template` / `.env.example` placeholder files containing no real credentials.
+- Rejects any git-tracked or staged `.env` / `*.env` / `.env.*` file (for example via `git add -f .env`) with exit code `1`, as well as unignored `.env` files matching restricted credential patterns.
+- Enforces that service account JSON credentials live in `/secrets/*.json` (gitignored).
+- **Troubleshooting**: If `secrets.py` fails on `.env` during commit, run `git rm --cached .env`, confirm `.env` is listed in `.gitignore`, and re-run `uv run python context/scripts/validators/secrets.py`.
 
 ---
 
@@ -209,6 +217,8 @@ All validators follow standard exit code conventions:
 ## References
 
 - Rule definitions: `context/rules/*.md`
+- Logging schemas: `context/templates/logging-template.md`
+- System-One decisions procedure: `context/skills/system-one-decisions.md`
 - Python scripting standards: `context/skills/python-scripting.md`
 - Pre-commit documentation: <https://pre-commit.com/>
 - Conventional Commits: <https://www.conventionalcommits.org/>

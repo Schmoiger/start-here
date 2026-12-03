@@ -14,6 +14,7 @@ Enforces:
 import argparse
 import importlib.util
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -116,9 +117,10 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+interactions=\d+)?"
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
+    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
-    # Hook-appended form: prepare-commit-msg appends tool=, model=, tokens=
-    # to a trailer authored without them (hook-owned fields).
+    # Hook-appended form: prepare-commit-msg appends tool=, model=, tokens=,
+    # and optional decisions= to a trailer authored without them (hook-owned fields).
     r"agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
@@ -126,6 +128,7 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tool=[a-z0-9-]+)(?:\s+model=[a-z0-9.-]+)"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
+    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r")$"
 )
 TOOL_FIELD_PATTERN = re.compile(r"\btool=([a-z0-9-]+)")
@@ -273,7 +276,7 @@ def validate_commit_message(msg: str, repo_root: str | None = None) -> tuple[boo
                     f"Invalid Agent-Session format: {line}\n"
                     "Expected: Agent-Session: tool=<tool> model=<model> agents=<agents>"
                     " [duration=45m] [dispatch=orchestrator] [interactions=0] [approvals=2]"
-                    " [tokens=8.2K/5.1K]\n"
+                    " [tokens=8.2K/5.1K] [decisions=14/5.6K/840/$0.004]\n"
                     "Triplet: tool, model, agents from context/agents"
                 )
             tool_m = TOOL_FIELD_PATTERN.search(line)
@@ -311,6 +314,106 @@ def validate_commit_message(msg: str, repo_root: str | None = None) -> tuple[boo
 REQUIRED_METRICS_FIELDS = ["ts", "task", "agent", "event", "tokens"]
 VALID_METRICS_EVENTS = ["start", "handoff", "escalate", "complete", "blocked"]
 VALID_TOKEN_SOURCES = ["api_response", "estimated", "unavailable"]
+
+DECISION_LOG_FILENAME = "decision-log.jsonl"
+REQUIRED_DECISION_METRICS_FIELDS = [
+    "ts",
+    "branch",
+    "task-id",
+    "workflow",
+    "gate",
+    "provider",
+    "model",
+    "tokens-in",
+    "tokens-out",
+    "spend-usd",
+    "latency-ms",
+    "confidence",
+    "http-status",
+    "outcome",
+]
+DECISION_STRING_FIELDS = ["branch", "task-id", "workflow", "gate", "provider", "model"]
+DECISION_NUMERIC_FIELDS = ["tokens-in", "tokens-out", "spend-usd", "latency-ms"]
+VALID_DECISION_OUTCOMES = [
+    "short-circuit",
+    "narrow",
+    "escalate",
+    "pass",
+    "block",
+    "degraded",
+]
+DECISION_TS_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$")
+
+
+def is_decision_metrics_log(path: str | Path) -> bool:
+    """Return True when the metrics path targets decision-log.jsonl."""
+    return Path(path).name == DECISION_LOG_FILENAME
+
+
+def validate_decision_metrics_entry(entry: dict[str, Any], line_num: int) -> list[str]:
+    """Validate a single System-One decision-log.jsonl entry (14-field kebab-case schema)."""
+    errors: list[str] = []
+
+    for field in REQUIRED_DECISION_METRICS_FIELDS:
+        if field not in entry:
+            errors.append(f"Line {line_num}: Missing required field '{field}'")
+
+    if errors:
+        return errors
+
+    ts = entry["ts"]
+    if not isinstance(ts, str) or not DECISION_TS_PATTERN.match(ts):
+        errors.append(
+            f"Line {line_num}: Invalid timestamp '{ts}', "
+            "expected ISO 8601 UTC (e.g., 2026-12-02T12:05:12Z)"
+        )
+
+    for field in DECISION_STRING_FIELDS:
+        val = entry[field]
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"Line {line_num}: Field '{field}' must be a non-empty string")
+
+    for field in DECISION_NUMERIC_FIELDS:
+        val = entry[field]
+        if (
+            isinstance(val, bool)
+            or not isinstance(val, (int, float))
+            or not math.isfinite(val)
+            or val < 0
+        ):
+            errors.append(f"Line {line_num}: Field '{field}' must be a non-negative number")
+
+    outcome = entry["outcome"]
+    if not isinstance(outcome, str) or outcome not in VALID_DECISION_OUTCOMES:
+        errors.append(
+            f"Line {line_num}: Invalid outcome '{outcome}', "
+            f"must be one of: {', '.join(VALID_DECISION_OUTCOMES)}"
+        )
+
+    confidence = entry["confidence"]
+    if confidence is None:
+        if outcome != "degraded":
+            errors.append(
+                f"Line {line_num}: Field 'confidence' may be null only when outcome is 'degraded'"
+            )
+    elif (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(confidence)
+        or not (0.0 <= float(confidence) <= 1.0)
+    ):
+        errors.append(
+            f"Line {line_num}: Invalid confidence '{confidence}', "
+            "must be a number in [0.0, 1.0] (or null when degraded)"
+        )
+
+    http_status = entry["http-status"]
+    if http_status is not None and (
+        isinstance(http_status, bool) or not isinstance(http_status, int)
+    ):
+        errors.append(f"Line {line_num}: Field 'http-status' must be an integer or null")
+
+    return errors
 
 
 def validate_metrics_entry(entry: dict[str, Any], line_num: int) -> list[str]:
@@ -362,8 +465,13 @@ def validate_metrics_entry(entry: dict[str, Any], line_num: int) -> list[str]:
 
 
 def validate_metrics_file(file_path: Path) -> list[str]:
-    """Validate metrics log file."""
+    """Validate metrics log file (dispatches decision-log.jsonl vs session-log.jsonl)."""
     all_errors: list[str] = []
+    entry_validator = (
+        validate_decision_metrics_entry
+        if is_decision_metrics_log(file_path)
+        else validate_metrics_entry
+    )
     try:
         content = file_path.read_text()
         if not content.strip():
@@ -378,7 +486,10 @@ def validate_metrics_file(file_path: Path) -> list[str]:
             except json.JSONDecodeError as e:
                 all_errors.append(f"Line {line_num}: Invalid JSON - {e}")
                 continue
-            all_errors.extend(validate_metrics_entry(entry, line_num))
+            if not isinstance(entry, dict):
+                all_errors.append(f"Line {line_num}: Each line must be a JSON object")
+                continue
+            all_errors.extend(entry_validator(entry, line_num))
     except (OSError, UnicodeDecodeError) as e:
         all_errors.append(f"Error reading file: {e}")
 

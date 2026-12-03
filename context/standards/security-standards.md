@@ -14,7 +14,7 @@ Not every phase needs the same rigour. Match security investment to risk:
 |---------|-----------|------------|
 | Authentication | API keys, simple tokens | JWT/OAuth with refresh, RBAC |
 | Input validation | Schema validation on boundaries | Schema validation everywhere + sanitisation |
-| Secrets | Local files, not committed | Secret manager (e.g. GCP Secret Manager) |
+| Secrets | Local `/secrets/` or gitignored `.env`, never committed | Secret manager (e.g. GCP Secret Manager) |
 | Dependencies | Pin versions | Pin + audit + automated updates |
 | Logging | Console output | Structured logging, no PII in logs |
 | HTTPS | Optional locally | Enforced everywhere |
@@ -207,24 +207,31 @@ Dependencies are a supply chain, not free candy. Treat them accordingly.
 See [rules/secrets.md](../rules/secrets.md) for strict location matrices and constraints.
 
 **Key points**:
-- **Single source of truth**: Secrets exist in ONE place (`/secrets/` locally or Secret Manager in production). No duplication, no drift, easy rotation, clear audit trail.
-- Never commit secrets to version control
+- **Single source of truth**: Secrets exist in ONE place (`/secrets/*.json` for service accounts or JSON credentials, or a gitignored root `.env` for local workstation keys locally; Secret Manager in production). No duplication, no drift, easy rotation, clear audit trail.
+- **Local `.env` workflow**: Seed the untracked, gitignored root `.env` from a committed `.env.template` containing empty placeholders only (for example `OPENROUTER_API_KEY=""`), and load it via `direnv` or a Python `.env` loader.
+- **Tracked/staged `.env` strictly forbidden**: Never track, stage, or commit `.env` (or `*.env`) files (`git add -f .env` or committed `.env`), and never populate `.env.template` (or `.env.example`) with real credentials or API keys.
+- Never commit secrets to version control or hardcode them in source code
 - Never duplicate secrets across locations
 - Rotate credentials on a schedule
-- Use environment variables as transport, not storage — the real source is the secret manager
+- Use environment variables as transport, not storage — the real source is the secret manager in production, or the gitignored local `.env` / `/secrets/` file on a workstation
 - Prefer identity-based auth (workload identity, OIDC) over shared secrets where the platform supports it
 - Short-lived credentials over long-lived ones: machines should borrow credentials briefly and return them
 
 ### Loading Secrets Pattern
 
 ```python
-# Python - correct
+# Python - JSON service account / credential file
 from pathlib import Path
 import json
 
 secrets_path = Path(__file__).parent.parent.parent / 'secrets' / 'supabase.json'
 with open(secrets_path) as f:
     creds = json.load(f)
+
+# Python - workstation environment variable (loaded from gitignored .env via direnv or .env loader)
+import os
+
+api_key = os.environ['OPENROUTER_API_KEY']
 ```
 
 ```typescript
@@ -275,6 +282,7 @@ Common security mistakes to avoid:
 
 ### Secrets & PII Leaks
 - Flag hardcoded API keys, database credentials, or service accounts committed in code.
+- Flag tracked or staged `.env` (or `*.env`) files and any real credentials populated into `.env.template` (or `.env.example`).
 - Flag console logging or telemetry capturing sensitive PII (emails, passwords, tokens, payment data).
 - Ensure client-exposed configs (`NEXT_PUBLIC_*`) do not contain private secrets.
 

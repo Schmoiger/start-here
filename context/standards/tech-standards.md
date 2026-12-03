@@ -188,6 +188,19 @@ testing:
 
 - **Puppeteer** (puppeteer-core): Automates Chrome via DevTools Protocol, captures screenshots as evidence
 
+### Sys1 Decision Engine Adapters
+
+The System-One (`Sys1`) harness decision engine lives under `context/scripts/decisions/` (with provider adapters in `context/scripts/decisions/providers/` and co-located gate rubrics in `*-rubric.yaml`).
+
+- **Official SDK Dependencies**: Manage dependencies in root `pyproject.toml` via `uv add` and prefer official SDKs over hand-rolled HTTP wrappers:
+  - `openai>=1.0.0`: Used by `OpenRouterProvider` (`base_url="https://openrouter.ai/api/v1"` with `extra_body={"usage": {"include": True}}`), `TypeSafeProvider`, and `LocalProvider` (`LOCAL_DECISION_URL`, default `http://127.0.0.1:11434/v1`). `NoopProvider` performs zero network I/O and returns an immediate `escalate-ide` passthrough.
+  - `httpx>=0.27.0`: Used for bounded HTTP pre-flight probes (such as OpenRouter `/api/v1/auth/key` credit checks and `/models` reachability checks).
+  - `pyyaml>=6.0`: Used to parse `context/models.yaml` and `*-rubric.yaml` definitions.
+- **Configuration LUT**: Provider endpoints, `model-slug` values, `api-key-env` names, calibrated gate thresholds, and `Sys0` protected-path globs are declared under `tiers.decision` in `context/models.yaml`, mirrored by the deterministic fallback `DEFAULT_DECISION_LUT` in `context/scripts/decisions/config.py`.
+- **Naming Conventions**:
+  - `snake_case`: Python modules, functions, and identifiers only (for example `config.py`, `env_loader.py`, `rubric_loader.py`).
+  - `kebab-case`: Configuration and rubric keys (`default-provider`, `model-slug`, `required-output-fields`), rubric filenames (`*-rubric.yaml`), `.agent-targets` keys (`decision-mode`, `decision-engine`), CLI flags, and action values (`short-circuit`, `escalate-ide`, `advisory-warn`).
+
 ---
 
 ## Static Analysis & Code Quality

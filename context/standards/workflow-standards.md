@@ -158,11 +158,26 @@ When working with users, adopt an expert engineer teaching a novice:
 Use `context/templates/task-prompt-template.md` when spawning subagents. The template ensures Rule Resolution and File Scope Assignment are included.
 
 **Key points:**
-- Agents do not commit — they lint, write a commit message to `/tmp/{task-id}_commit_msg.txt`, and report back with file list + message path
+- Agents do not commit — they lint, write a commit message to `.tmp/{task-id}_commit_msg.txt`, and report back with file list + message path
 - The orchestrator commits and pushes on their behalf (format → stage → commit → push, one at a time to protect from accidental deletion)
-- The orchestrator adds `duration=`, `dispatch=`, `interactions=`, `approvals=` to the Agent-Session line; `tokens=` is injected by the `prepare-commit-msg` hook
+- The orchestrator adds `duration=`, `dispatch=`, `interactions=`, `approvals=` to the Agent-Session line; `tool=`, `model=`, `tokens=`, and `decisions=` are injected by the `prepare-commit-msg` hook
 - The orchestrator verifies the Agent-Session line is present before committing — see `context/skills/agent-workflows.md` for the Commit Procedure
 - See `context/agents/orchestrator.md` for Rule Resolution, File Scope, and Context Budget Test
+
+### System-One Decision Mode & DoD Governance
+
+When a workflow supports System-One (`Sys1`) pre-screening (`context/scripts/decisions/decide.py`), agents resolve `{decision-mode}` (`system-one` | `off`) once at session intake in four precedence levels (`context/scripts/decisions/mode.py`):
+
+1. **CLI / environment**: `--decision-mode` / `--provider` flags or `DECISION_MODE` / `DECISION_ENGINE` environment variables
+2. **Branch override**: `Decision-Mode: <system-one|off>` in `artefacts/build/tasks-{branch}.md` or `**Decision-Mode**: <system-one|off>` in `artefacts/build/HANDOFF.md`
+3. **Repository default**: `decision-mode=` and `decision-engine=` entries in `.agent-targets`
+4. **Safe fallback**: `decision-mode=off` (`provider=noop`)
+
+Adherence to `decision-mode` is governed by each workflow phase's Definition of Done rather than pre-commit diff blockers on `.agent-targets` or `tasks-{branch}.md`:
+
+- **Fail-open to `Sys2`, fail-closed on quality**: `decision-mode=off` and any `Sys1` fault always route evaluation to `Sys2` and never return `APPROVED`, `short-circuit`, or a skipped quality gate.
+- **DoD rationale requirement**: Legitimately switching `decision-mode=off` requires recording the rationale in `artefacts/build/HANDOFF.md` (and `artefacts/build/tasks-{branch}.md` when branch-scoped) and completing the underlying review via `Sys2`.
+- **Degraded fault handling**: On a degraded `Sys1` response, the orchestrator records the verbatim error and `Sys2` fallback in `artefacts/build/HANDOFF.md`, and escalates to the human operator if failures repeat across consecutive turns.
 
 ### Token Metrics
 
@@ -179,19 +194,28 @@ Token usage is captured automatically — agents do not self-report.
 5. Appends `tokens=<in>K/<out>K` to the `Agent-Session:` line in the commit message
 6. Updates the watermark for the next commit
 
+### Decision Telemetry (`Sys1`)
+
+System-One (`Sys1`) decision tokens, spend, and reliability are recorded alongside `Sys2` session tokens:
+
+1. **Per-call log**: `context/scripts/decisions/telemetry.py` (invoked only by `decide.py`) appends one immutable `kebab-case` JSON record per `Sys1` call to `artefacts/build/metrics/decision-log.jsonl` (`context/templates/logging-template.md` §3).
+2. **Watermarked commit rollup**: At commit time, `context/scripts/prepare-commit-msg.py` reads `.git/.decisions-watermark.json` (`byte_offset`, `file_size`), scans new lines in `decision-log.jsonl`, sums `calls` and `spend-usd` (formatted to 3 decimal places, or 4 when `0 < spend < 0.001`), and flags `/degraded` if any record has `outcome="degraded"`.
+3. **Trailer injection**: When `calls > 0`, the hook appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` (for example `decisions=14/5.6K/840/$0.004` or `decisions=3/1.2K/180/$0.001/degraded`) to the `Agent-Session:` line; when `0` calls occurred, `decisions=` is omitted automatically.
+4. **Validation**: `context/scripts/validators/workspace_conventions.py` validates both the optional `decisions=` trailer field (`commit-msg`) and `decision-log.jsonl` entries (`metrics`).
+
 **What the numbers mean**: input tokens are everything sent to the model (prompt, context, tool results); output tokens are everything generated (responses, tool calls, code). Input is typically much larger because agents read heavily to produce concise output.
 
-**Commit message format**: agents author the triplet, the orchestrator adds remaining fields, the hook injects tokens:
+**Commit message format**: agents author their role and task context, the orchestrator adds runtime orchestration fields, and the `prepare-commit-msg` hook injects runtime-verified `tool=`, `model=`, `tokens=`, and optional `decisions=`:
 
 ```
-Agent-Session: tool=claude-code model=opus agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=2 tokens=245.3K/18.7K
-               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^
-               agent-authored (or orchestrator-appended)        orchestrator at commit time                                    injected by hook
+Agent-Session: tool=claude-code model=opus agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=2 tokens=245.3K/18.7K decisions=14/5.6K/840/$0.004
+               ^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^
+               hook-verified runtime     agent + orchestrator metadata                                                     injected by hook   optional Sys1 rollup
 ```
 
-**Interaction tracking**: `interactions` and `approvals` measure the total human cost for the task — the orchestrator sums its own human touchpoints plus the subagent's. See `context/rules/git-commits.md` for the full counting rule and `context/templates/pr-description-template.md` for PR-level autonomy metrics.
+**Interaction tracking**: `interactions` and `approvals` measure the total human cost for the task — the orchestrator sums its own human touchpoints plus the subagent's. See `context/templates/commit-message-template.md` for the full counting rule and `context/templates/pr-description-template.md` for PR-level autonomy metrics.
 
-**Consumption**: the `continuous-improvement` workflow reconstructs per-task, per-agent, and per-sprint token and autonomy data from `git log --format='%B' | grep Agent-Session`, alongside the structured events in `artefacts/build/metrics/session-log.jsonl`.
+**Consumption**: the `continuous-improvement` workflow and `context/skills/tokenomics-audit.md` reconstruct per-task, per-agent, and per-sprint `Sys2` token, `Sys1` ROI (`decision-log.jsonl` vs `decisions=`), and autonomy data from `git log --format='%B' | grep Agent-Session`, alongside `artefacts/build/metrics/session-log.jsonl`.
 
 ---
 

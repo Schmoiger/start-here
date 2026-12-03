@@ -1,10 +1,10 @@
 # Hive Mind: Framework Reference
 
 **Document Status**: Draft  
-**Version**: 0.6.0  
-**Last Updated**: 15 September 2026  
-**Word Count**: ~8,500 words  
-**Reading Time**: ~35 minutes
+**Version**: 0.7.0  
+**Last Updated**: 2 December 2026  
+**Word Count**: ~9,900 words  
+**Reading Time**: ~41 minutes
 
 **Companion**: *Hive Mind: Designing an Orchestration Framework for Multi-Agent Software Delivery* (`context/docs/agentic-framework.md`)
 
@@ -34,6 +34,8 @@
 10. [Orchestration Patterns](#orchestration-patterns)
 11. [Templates](#templates)
 12. [Scripts and Automation](#scripts-and-automation)
+    - [System-One Decision Engine (`context/scripts/decisions/`)](#system-one-decision-engine-contextscriptsdecisions)
+    - [Decision-Mode Precedence and DoD Governance](#decision-mode-precedence-and-dod-governance)
 13. [Portability and Framework Adapters](#portability-and-framework-adapters)
 14. [How the Parts Connect](#how-the-parts-connect)
 15. [Reading Paths](#reading-paths)
@@ -72,7 +74,7 @@ The framework is organised as a layered directory structure inside `context/`. T
 | Templates | `context/templates/` | Define *what shape*: standardised formats for reviews, tasks, handoffs, design docs | Every output |
 | Standards | `context/standards/` | Explain *why* and *how*: engineering rationale for coding, testing, security, documentation | On demand |
 | Skills | `context/skills/` | Provide *procedural guidance*: step-by-step instructions for specific workflows or unusual tech boundaries | On demand |
-| Scripts | `context/scripts/` | Enforce *everything above*: validators, generators, git hooks | Every commit |
+| Scripts | `context/scripts/` | Enforce *everything above* and prune context: `Sys0` validators, `Sys1` decision engine, generators, git hooks | Every gate and commit |
 | Workflows | `context/workflows/` | Define *when*: phase order, dependencies, gates, outputs, recovery | Once per task |
 | Docs | `context/docs/` | Provide *further reading*: design rationale, strategic context, orchestration patterns, workflow guides | Human reference |
 | Personas | `context/persona/` | Provide *voice*: writing style for human-facing content only | Content workflows only |
@@ -150,6 +152,14 @@ Root agent guidance surfaced to the runtime. In this repository it points to `AG
 ### `README.md`
 
 Repository-level onboarding and setup document. It complements `context/README.md`: the root README explains the repository; `context/README.md` explains the framework. This split keeps newcomer setup instructions close to the repository root whilst leaving framework theory in the portable context package.
+
+### `.agent-targets`
+
+Project-owned runtime and decision-engine defaults written by `init.sh`. Supports `kebab-case` `key=value` entries (`runtimes=cline`, `decision-engine=openrouter`, `decision-mode=system-one`) whilst preserving backwards compatibility with legacy bare runtime lines (which default to `decision-mode=off`). `generate_adapters.py` reads `runtimes=` and bare runtime lines; `context/scripts/decisions/mode.py` reads `decision-engine=` and `decision-mode=`.
+
+### `init.sh`
+
+Interactive and non-interactive (`-y`) repository bootstrap script. Accepts `--decision-engine <openrouter|typesafe|local|off>` and `--decision-mode <system-one|off>`, writes `.agent-targets`, triggers `generate_adapters.py`, and invokes `decide.py preflight` when `system-one` is active to verify `.env` credentials, endpoint reachability, and live provider credits.
 
 ---
 
@@ -346,6 +356,7 @@ Canonical skills in `context/skills/` are compiled into runtime projections (e.g
 | `security-tester.md` | Threat modelling, OWASP assessment, and vulnerability scanning |
 | `solution-architect.md` | System architecture, component boundaries, and data flow design |
 | `supabase-operations.md` | Supabase migrations, queries, and maintenance via MCP |
+| `system-one-decisions.md` | Workflow-indexed operational guide for `Sys1` calibrated decision gates via `decide.py`, once-at-intake mode resolution, verdict routing, and degraded fallbacks |
 | `tdd-workflow.md` | Strict RED–GREEN–REFACTOR TDD cycle |
 | `tech-lead.md` | Architecture compliance, consistency, and engineering standards review |
 | `technical-authoring.md` | Technical whitepapers, architecture roadmaps, and book chapters using the AS persona |
@@ -642,7 +653,7 @@ docs-cleanup → quality-review (gate) → final-holistic-review (gate)
 | `quality-review` | `tech-lead` only; code and documentation gate before holistic review. |
 | `final-holistic-review` | `solution-architect`, `tech-lead`, `ui-designer`, `principles-reviewer` in parallel; all must approve. |
 
-Build gates (see `quality_gates` in `build.yaml`): `tasks-review` (approval), `coverage-gate` (automated threshold), `quality-review` (approval), `final-holistic-review` (approval). Thresholds and metrics are defined in YAML; aggregate coverage for quality-review is 95% on new or changed files, not a separate 97% deployment-review phase in this workflow file.
+Build gates (see `quality_gates` in `build.yaml`): `tasks-review` (approval), `coverage-gate` (automated threshold), `quality-review` (approval), `final-holistic-review` (approval). Thresholds and metrics are defined in YAML; aggregate coverage for quality-review is 95% on new or changed files, not a separate 97% deployment-review phase in this workflow file. When `decision-mode=system-one` is active, calibrated `Sys1` review gating (`tiers.decision.gates` in `context/models.yaml`) can short-circuit `tasks-review` (`>= 0.90`) or narrow `test-plan-review` (`>= 0.85`), `sprint-review` (`>= 0.85`), and `final-holistic-review` (`>= 0.90`, `narrow-only: true`, retaining at least one `Sys2` specialist), unless any modified file matches `Sys0` `protected-paths`, which forces the full `Sys2` panel. When `decision-mode=off` or `Sys1` degrades, evaluation fails open to `Sys2` and requires `HANDOFF.md` rationale.
 
 Subtask execution: RED, GREEN, and BLUE run as orchestrated subtasks per stream (Python and TypeScript can progress in parallel with disjoint `file_scope`). Recovery uses `HANDOFF.md`, `artefacts/build/dispatch.md`, and `subtask-plan.yaml` status fields (see `state_recovery` in `build.yaml`).
 
@@ -883,10 +894,11 @@ The YAML lists these sources explicitly:
 
 - `artefacts/build/interruptions/*.jsonl`: blocking moments (questions, approvals, escalations), one rolling log per task, one JSON object per record
 - `artefacts/build/metrics/session-log.jsonl`: agent invocations, status, and token usage
+- `artefacts/build/metrics/decision-log.jsonl`: per-call `Sys1` decision telemetry (`ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome`, plus optional `fault-code` and `error`)
 - `artefacts/build/agent-incidents.md`: prior framework failures
-- `git log` with `%H`, subject, body: reconstruct tokens=, duration=, agents=, dispatch=, interactions=, approvals= from commit trailers
+- `git log` with `%H`, subject, body: reconstruct `tokens=`, `decisions=`, `duration=`, `agents=`, `dispatch=`, `interactions=`, `approvals=` from commit trailers
 
-From those, the analyst is expected to answer questions such as: total tokens per agent, sprint, or task; duration per task; which agents cost the most tokens relative to output; token trends; autonomy rate (commits with orchestrator dispatch and zero interactions); distribution of human interactions and approvals. Repeated rule violations, agents over token budget, and incidents with shared root causes are examples of valid pattern classes.
+From those, the analyst is expected to answer questions such as: total tokens per agent, sprint, or task; duration per task; which agents cost the most tokens relative to output; token trends; `Sys1` Decision Engine ROI (avoided `Sys2` spawns and tokens vs `decision-log.jsonl` USD spend and degraded rate); autonomy rate (commits with orchestrator dispatch and zero interactions); distribution of human interactions and approvals. Repeated rule violations, agents over token budget, and incidents with shared root causes are examples of valid pattern classes.
 
 ---
 
@@ -917,7 +929,7 @@ File: `context/workflows/small-task.yaml`
 
 The default agent is the orchestrator acting in non-delegating mode — `small-task` is the only workflow that lifts the orchestrator's "never authorises implementation" boundary (`context/agents/orchestrator.md` §Decide: Direct or Delegate).
 
-Selection is a **fitness check, not a domain filter**: any work type is eligible provided the matching skill exists. The workflow YAML's `fitness:` block defines a numeric heuristic (H1–H8) and an inference rubric (R1–R7). The heuristic screens pre-flight — scale (H1: AMBER ~3 files / ~100 lines, RED above ~5 / ~200), task decomposition need (H2 → `tasks-{branch}.md` work goes to build/design), evidence gates (H3 → bugfix/build/deploy/full-test), consumed outputs (H4), parallel roles (H5), production/irreversible surfaces (H6), the framework-improvement loop (H7, AMBER → continuous-improvement), and bundled logical units (H8). Any RED defaults to the governing workflow unless the human explicitly overrides; AMBER triggers human sizing confirmation. The rubric (R1–R7) is answered with the human and covers coherence, reviewer value, in-flight efforts, throwaway vs durable intent, session boundaries, reconstruction cost, and skill coverage — when unsure, default to the heavier workflow.
+Selection is a **fitness check, not a domain filter**: any work type is eligible provided the matching skill exists. The workflow YAML's `fitness:` block defines a numeric heuristic (H1–H8) and an inference rubric (R1–R7). When `decision-mode=system-one` is active, `context/scripts/decisions/gates/fitness.py` (`fitness-rubric.yaml`) screens `H1`–`H8` and `R1`–`R7` into `GREEN`, `AMBER`, or `RED` plus `lean-away-items`, while deterministic `RED` heuristic thresholds override weaker `Sys1` verdicts and human `APPROVED` remains mandatory on `hitl`. The heuristic screens pre-flight — scale (H1: AMBER ~3 files / ~100 lines, RED above ~5 / ~200), task decomposition need (H2 → `tasks-{branch}.md` work goes to build/design), evidence gates (H3 → bugfix/build/deploy/full-test), consumed outputs (H4), parallel roles (H5), production/irreversible surfaces (H6), the framework-improvement loop (H7, AMBER → continuous-improvement), and bundled logical units (H8). Any RED defaults to the governing workflow unless the human explicitly overrides; AMBER triggers human sizing confirmation. The rubric (R1–R7) is answered with the human and covers coherence, reviewer value, in-flight efforts, throwaway vs durable intent, session boundaries, reconstruction cost, and skill coverage — when unsure, default to the heavier workflow.
 
 On mid-run overshoot the workflow **pauses, never resets**: the human chooses between approving the grown scope in-session, splitting into logical units, or promoting to a governing workflow. Promotion writes a transfer package — an updated `HANDOFF.md` plus a `artefacts/build/tasks-{branch}.md` stub (goal, acceptance criteria, done/in-flight/known-unknowns) — so the target workflow's intake resumes from recorded state, not scratch.
 
@@ -1006,7 +1018,7 @@ The Template Index in `context/README.md` lists every template file, when to use
 
 Standardised shapes reduce ambiguity for both writers and readers. When every review follows the same structure, or every handoff includes the same fields, downstream agents and humans can consume the output predictably. Automation becomes reliable when the shape is known in advance.
 
-The `commit-message-template.md` is not only for humans formatting commits: it defines the `Agent-Session:` trailer that `prepare-commit-msg` completes and that `continuous-improvement.yaml` expects the orchestrator to parse from `git log` during retrospective review. The template specifies a machine-readable line with `tool=`, `model=`, `agents=` (role names), optional `duration=`, `dispatch=` (`orchestrator` or `human`), `interactions=`, and `approvals=`; the hook appends `tokens=` (input/output token counts). Together those fields support questions in the continuous-improvement workflow (for example cost per agent, autonomy when `dispatch=orchestrator` with zero interactions, and human-approval load). See `context/templates/commit-message-template.md` for the full field table and counting rules.
+The `commit-message-template.md` is not only for humans formatting commits: it defines the `Agent-Session:` trailer that `prepare-commit-msg` completes and that `continuous-improvement.yaml` expects the orchestrator to parse from `git log` during retrospective review. The template specifies a machine-readable line with `tool=`, `model=`, `agents=` (role names), optional `duration=`, `dispatch=` (`orchestrator` or `human`), `interactions=`, and `approvals=`; the hook appends `tokens=` (input/output token counts) and optional `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` when `Sys1` decisions were logged since the previous commit watermark. Together those fields support questions in the continuous-improvement workflow (for example cost per agent, `Sys1` net ROI vs `Sys2` spend, autonomy when `dispatch=orchestrator` with zero interactions, and human-approval load). See `context/templates/commit-message-template.md` for the full field table and counting rules.
 
 ### Available Templates
 
@@ -1036,7 +1048,80 @@ The task prompt template deserves particular attention. It carries rule resoluti
 
 Scripts are stored in `context/scripts/` and form the automation layer that turns the framework from a collection of ideas into an operating system with enforcement.
 
-Layout on disk: `generators/` holds workflow and registry generators (today the main entry point is `generate_agents_md.py`); `validators/` holds pre-commit Python checks; `tests/` exercises validators and generators against fixtures; `prepare-commit-msg.*` (see [below](#prepare-commit-msg-hook-agent-tokens-on-commits)) appends token deltas to `Agent-Session:` lines for [Continuous improvement](#continuous-improvement-continuous-improvementyaml) telemetry. Anything invoked from git hooks or CI should stay small, deterministic, and safe to run on every commit.
+Layout on disk: `decisions/` holds the System-One (`Sys1`) decision engine (`decide.py`, provider adapters, 1:1 co-located gates and rubrics); `generators/` holds workflow and registry generators (today the main entry point is `generate_agents_md.py` alongside `generate_adapters.py`); `validators/` holds pre-commit Python checks (`Sys0`); `tests/` exercises validators, decision gates, and generators against fixtures; `prepare-commit-msg.*` (see [below](#prepare-commit-msg-hook-agent-tokens-on-commits)) appends `tokens=` and `decisions=` deltas to `Agent-Session:` lines for [Continuous improvement](#continuous-improvement-continuous-improvementyaml) telemetry. Anything invoked from git hooks or CI should stay small, deterministic, and safe to run on every commit.
+
+### System-One Decision Engine (`context/scripts/decisions/`)
+
+The harness partitions runtime execution across three layers:
+
+| System | Mechanism | Role | Token Budget |
+| :--- | :--- | :--- | :--- |
+| **System-Zero (`Sys0`)** | Deterministic Python validators (`context/scripts/validators/`) and `protected-paths` globs in `context/models.yaml` | **Asserts invariants and tests those assertions.** Enforces structural rules and mandatory escalation boundaries in code. | `0` tokens |
+| **System-One (`Sys1`)** | Calibrated structured decision CLI (`context/scripts/decisions/decide.py`) and 1:1 `<gate>.py` + `<gate>-rubric.yaml` pairs | **Prunes the context space.** Executes bounded semantic classification, context filtering, and review gating before generative work begins. | `<= 1,000` tokens |
+| **System-Two (`Sys2`)** | Frontier and workhorse IDE/CLI LLMs (`small`, `medium`, `large`, `thinking` tiers) | **Performs generative problem-solving.** Authors code, tests, architecture, and all escalated or fail-open reviews over pruned context. | `80k` to `1M` tokens |
+
+#### CLI Contract and Providers (`decide.py`)
+
+`uv run python context/scripts/decisions/decide.py <subcommand> [options]` loads missing repo-root `.env` keys via `env_loader.py` (with secret redaction on logs and tracebacks), writes one JSON object to `stdout`, and prints redacted diagnostics to `stderr`:
+
+- **`evaluate`**: Runs `--gate {prune,fitness,triage,review-gate,derive-drift,compliance,safety}` (with optional `--build-gate`, `--input`, `--decision-mode`, `--provider`, `--task-id`, `--workflow`, `--branch`), exiting `0` with a verdict or `escalate-ide` (`2` on invalid CLI arguments or missing input).
+- **`preflight`**: Validates `.env` credentials, endpoint reachability, and live account credits (`GET https://openrouter.ai/api/v1/auth/key` for OpenRouter), exiting `0` when ready or `1` on missing key, unreachable endpoint, or `HTTP 402`.
+- **`status`**: Prints resolved `decision-mode`, precedence source, active `decision-engine`, and model slug.
+
+The `evaluate` JSON output carries `action` (`short-circuit`, `narrow`, `pass`, `block`, `escalate-ide`, `advisory-warn`), `decision-mode`, `provider`, `model`, `confidence`, `threshold`, `degraded`, `http-status`, `error-message`, `reason`, `payload`, `tokens-in`, `tokens-out`, `spend-usd`, and `latency-ms`. Provider routing uses an abstract `DecisionProvider` interface (`providers/base.py`) with four concrete adapters backed by official SDKs: `openrouter` (TypeSafe Jev via OpenRouter), `typesafe` (direct TypeSafe API), `local` (OpenAI-compatible localhost such as `so1`), and `noop` (zero-I/O passthrough). Model slugs, endpoints, confidence thresholds, and `Sys0` `protected-paths` resolve from `tiers.decision` in `context/models.yaml`, with `DEFAULT_DECISION_LUT` at the top of `config.py` as deterministic fallback.
+
+#### Co-Located Gates and Calibrated Thresholds
+
+Each gate pairs `<gate>.py` and `<gate>-rubric.yaml` 1:1 under `context/scripts/decisions/gates/`, validated by `rubric_loader.py`. All seven gates are implemented on disk: `prune` (capping injected context below `2,500` tokens while keeping paired reviewer citations aligned), `fitness` (screening `small-task.yaml` `H1`–`H8` with deterministic `RED` overrides), `triage` (condensing repeated failure traces off-context below `300` tokens), `review-gate` (calibrated `build.yaml` review pre-screening), `derive-drift` (drift-first ranking and confidence bands for `derive-spec.yaml`), `compliance` (semantic artefact and commit quality checks), and `safety` (destructive shell, PII/secret, and file-scope screening). Review gate thresholds live in `tiers.decision.gates` inside `context/models.yaml`: `tasks-review` (`0.90`, zero-reviewer short-circuit allowed), `test-plan-review` (`0.85`, `narrow-only: true`), `sprint-review` (`0.85`, `narrow-only: true`), and `final-holistic-review` (`0.90`, `narrow-only: true`, retaining at least one `Sys2` specialist). Any touched file matching `tiers.decision.protected-paths` (migrations, `*schema*.sql`, `auth`, `security`, `openapi.yaml`, `context/rules/secrets.md`, `context/scripts/validators/**`) triggers a `Sys0` override that escalates unconditionally to the full `Sys2` panel.
+
+```mermaid
+---
+title: System-One Decision and Fault-Failover Flow
+---
+flowchart TD
+    Call["Orchestrator or Hook invokes decide.py"] --> Mode{"Resolve decision-mode"}
+    Mode -->|"off"| Sys2["Route to Sys2 Agent"]
+    Mode -->|"system-one"| Protected{"Sys0 protected-paths matched?"}
+    Protected -->|"Yes"| Sys2
+    Protected -->|"No"| Invoke["Invoke DecisionProvider SDK"]
+    Invoke -->|"HTTP 200 + Valid Schema"| LogOK["Append decision-log.jsonl"]
+    LogOK --> Conf{"Confidence >= Gate Threshold?"}
+    Conf -->|"Yes"| Verdict["Return short-circuit / narrow / pass"]
+    Conf -->|"No"| Sys2
+    Invoke -->|"Transient: 429 / 5xx / Timeout"| Retry{"Attempts < 3?"}
+    Retry -->|"Yes"| Backoff["Exponential Backoff (0.5s base, cap 10s)"]
+    Backoff --> Invoke
+    Retry -->|"No"| Degrade["Surface Error + Append degraded record"]
+    Invoke -->|"Hard Fault: 401 / 402 / Invalid Schema"| Degrade
+    Degrade --> Handoff["Log verbatim error in HANDOFF.md"]
+    Handoff --> Repeat{"Repeated Failure?"}
+    Repeat -->|"Yes"| Escalate["Escalate to Human Operator"]
+    Repeat -->|"No"| Sys2
+```
+
+
+#### Fault Handling
+
+`decide.py` is stateless across turns and maintains zero hidden `.git/` circuit-breaker files:
+
+- **Transient faults (`HTTP 429`, `HTTP 5xx`, timeout, connection error)**: Bounded exponential backoff up to `retry-max-attempts: 3` (`0.5s` base, `1.5s`, capped at `10.0s`) before failing over to `Sys2` (`action: "escalate-ide"`, `degraded: true`).
+- **Hard failures (`HTTP 401`, `HTTP 402` exhausted credits, invalid schema, configuration error)**: Zero retries. `decide.py` prints the redacted verbatim provider error to `stderr` and JSON `error-message`, appends a `degraded` record (`http-status`, `fault-code`, `error`) to `artefacts/build/metrics/decision-log.jsonl`, and exits `0` with `action: "escalate-ide"`.
+- **`HANDOFF.md` and human escalation**: `@orchestrator` records `**Decision-Mode**: degraded (...)` and `**Decision-Mode Status & Rationale**` in `artefacts/build/HANDOFF.md` with the verbatim `error-message` and `Sys2` fallback confirmation. Consecutive-turn failures halt autonomous retries, write an entry to `artefacts/build/interruptions/{task-id}.jsonl`, and escalate to the human operator.
+
+### Decision-Mode Precedence and DoD Governance
+
+`context/scripts/decisions/mode.py` resolves `decision-mode` (`system-one` or `off`) and active provider in four deterministic levels:
+
+1. **CLI or environment**: `--decision-mode` / `--provider` flags, or `DECISION_MODE` / `DECISION_ENGINE` environment variables.
+2. **Branch override**: `Decision-Mode: <system-one|off>` in `artefacts/build/tasks-{branch}.md`, or `**Decision-Mode**: <system-one|off>` in `artefacts/build/HANDOFF.md`.
+3. **Repository default**: `decision-mode=` and `decision-engine=` in `.agent-targets` (legacy bare runtime lines yield unset).
+4. **Safe fallback**: `decision-mode=off` with `provider=noop`.
+
+Adherence is governed by the active workflow's Definition of Done rather than pre-commit diff blockers over `.agent-targets` or `tasks-{branch}.md`:
+
+- **Fail-open to `Sys2`, fail-closed on quality**: `decision-mode=off` and any `Sys1` fault always route evaluation to `Sys2` and never return `APPROVED`, `short-circuit`, or a skipped `gate: true` review.
+- **Rationale required for `off`**: Legitimately running `decision-mode=off` requires recording the rationale in `artefacts/build/HANDOFF.md` and completing the underlying evaluation via `Sys2`.
+- **Append-only provenance**: Only `context/scripts/decisions/telemetry.py` writes `artefacts/build/metrics/decision-log.jsonl`; agents must never hand-write decision log records.
 
 ### Generators
 
@@ -1054,14 +1139,14 @@ Validators are pre-commit hooks stored in `context/scripts/validators/`. Each va
 
 | Validator | Rule / Purpose | What It Checks |
 |-----------|----------------|---------------|
-| `workspace_conventions.py` | `workspace-conventions.md` | Commit message format, `Agent-Session` trailer, metrics JSONL schema, interruption log schema and one-log-per-task naming, output paths |
+| `workspace_conventions.py` | `workspace-conventions.md` | Commit message format, `Agent-Session` trailer (including optional `decisions=`), `session-log.jsonl` and `decision-log.jsonl` schemas, interruption log schema and one-log-per-task naming, output paths |
 | `tech_writing.py` | `tech-writing.md` | British English spelling (`-ise`, `-our`, `-re`, `licence`, `artefact`), EARS requirements syntax |
 | `ui_dev.py` | `ui-dev.md` | Prohibits `!important`, raw hex colors, multiple CSS files, DaisyUI tokens, Heroicons barrel |
 | `supabase.py` | `supabase-operations.md` (skill) | Supabase import boundary, `schema_migrations` audit row insert in SQL migrations |
 | `testing.py` | `testing.md` | Detroit-school outcome-based assertions, prohibits mock interaction assertions on internal collaborators |
 | `typescript_environment.py` | `typescript-environment.md` | Prohibits `package-lock.json` (enforces `yarn.lock`), strict `tsconfig.json` compiler options, workspaces |
 | `ui_testing.py` | `ui-testing.md` | Prohibits full `puppeteer` (enforces `puppeteer-core`), prohibits `playwright` and `cypress` |
-| `secrets.py` | `secrets.md` | Scans for private key blocks, API keys, credentials in `.env` files |
+| `secrets.py` | `secrets.md` | Scans for private key blocks, API keys, and git-tracked or staged `.env` files (permitting gitignored local `.env` and `.env.template`) |
 | `framework_docs_staleness.py` | Utility | Ensures framework docs are updated alongside changes to `context/` |
 | `agent_definitions.py` | Utility | Agent definition structural integrity and schema compliance |
 | `adapter_drift.py` | Utility | Adapter projection synchronisation against canonical context definitions |
@@ -1069,7 +1154,7 @@ Validators are pre-commit hooks stored in `context/scripts/validators/`. Each va
 
 #### `workspace_conventions.py`
 
-Enforces invariants from `context/rules/workspace-conventions.md`. Reads `.git/COMMIT_EDITMSG` at the `commit-msg` stage. Regex-checks the subject line against `type(scope): description` — valid types are `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `perf`; scope must be lowercase alphanumeric with hyphens; max 72 characters. Imperative mood is checked heuristically (flags first words ending in `-ed` or `-ing`). If an `Agent-Session:` trailer is present, validates the `tool=`, `model=`, `agents=` triplet format and requires a `Co-Authored-By:` line. Merge and revert commits are skipped. Also validates JSONL entries under `artefacts/build/metrics/` (`ts`, `task`, `agent`, `event`, `tokens`, ISO 8601 timestamps, valid events, `to` field on handoffs), validates interruption logs under `artefacts/build/interruptions/` against the schema in `context/templates/logging-template.md` § Interruption Log (base fields `id`, `ts`, `agent`, `task_id`, `type`; per-type fields; nullable outcome fields; unique ids; resolvable `ref`; filename stem equal to `task_id`), and validates output paths and filenames (`artefacts/`, `secrets/`, `services/{name}/tests/`).
+Enforces invariants from `context/rules/workspace-conventions.md`. Reads `.git/COMMIT_EDITMSG` at the `commit-msg` stage. Regex-checks the subject line against `type(scope): description` — valid types are `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `perf`; scope must be lowercase alphanumeric with hyphens; max 72 characters. Imperative mood is checked heuristically (flags first words ending in `-ed` or `-ing`). If an `Agent-Session:` trailer is present, validates the `tool=`, `model=`, `agents=` triplet format, optional `tokens=` and `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` fields, and requires a `Co-Authored-By:` line. Merge and revert commits are skipped. Under `metrics`, dispatches on filename: `decision-log.jsonl` validates the 14 required `kebab-case` fields (`ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome` in `{short-circuit, narrow, escalate, pass, block, degraded}`), while other `artefacts/build/metrics/*.jsonl` files validate `session-log.jsonl` fields (`ts`, `task`, `agent`, `event`, `tokens`). Also validates interruption logs under `artefacts/build/interruptions/` against `context/templates/logging-template.md` §2 (base fields `id`, `ts`, `agent`, `task_id`, `type`; per-type fields; nullable outcome fields; unique ids; resolvable `ref`; filename stem equal to `task_id`), and validates output paths and filenames (`artefacts/`, `secrets/`, `services/{name}/tests/`). No pre-commit diff blocker is imposed on `.agent-targets` or `tasks-{branch}.md`.
 
 #### `tech_writing.py`
 
@@ -1097,7 +1182,7 @@ Enforces invariants from `context/rules/ui-testing.md`. Scans UI package depende
 
 #### `secrets.py`
 
-Enforces invariants from `context/rules/secrets.md`. Scans staged files and repository paths for committed secrets, API keys, private key blocks (`BEGIN PRIVATE KEY`), and `.env` files containing credentials.
+Enforces invariants from `context/rules/secrets.md`. Distinguishes gitignored local `.env` files (permitted for workstation credentials such as `OPENROUTER_API_KEY` alongside committed `.env.template`) from git-tracked or staged `.env` files (`git ls-files` and `git diff --cached`), rejecting any tracked or staged `.env` and any hardcoded API keys or private key blocks (`BEGIN PRIVATE KEY`) with exit `1`.
 
 #### `framework_docs_staleness.py`
 
@@ -1150,15 +1235,15 @@ Git calls `prepare-commit-msg` with the path to the commit message draft. The Py
 
 What it does
 
-1. Finds Claude Code session telemetry — It does not look up a single hard-coded path name. From `git rev-parse --show-toplevel` it builds `~/.claude/projects/<repo-root-with-each-slash-replaced-by-a-hyphen>` (the same string transform Claude Code uses for project folders in this hook’s implementation). Under that directory it lists session subfolders and picks the most recently modified one—so the active session is whichever directory Claude last wrote to, not one global filename shared by every repository. Token lines are then read from that folder’s `*.jsonl` files as described below.
-2. Sums tokens — Reads the session’s main `*.jsonl` plus `subagents/*.jsonl`, accumulating `input_tokens`, cache-related input token fields, and `output_tokens` from each line’s `message.usage` object.
-3. Uses a watermark file — In that same session directory it reads `.tokens-watermark`, a JSON file `{"in": <int>, "out": <int>}` holding cumulative token totals after the last commit this hook successfully annotated. It computes deltas (`current_cumulative − watermark`) and appends `tokens=<delta_in>/<delta_out>` to the `Agent-Session:` line (replacing an existing `tokens=…` token pair if already present). `duration`, `dispatch`, `interactions`, and `approvals` are not produced by this script—they must be supplied by the orchestrator in the message body per the commit template. After updating the message, the script rewrites `.tokens-watermark` with the new cumulative totals so the next commit records only usage since this one.
+1. **Finds `Sys2` session telemetry**: Resolves the active runtime trace (Antigravity SQLite protobuf, Claude Code JSONL, GitHub Copilot JSONL, Codex, or Cline) and sums incremental token deltas against per-runtime watermarks.
+2. **Appends `tokens=`**: Formats `tokens=<delta_in>/<delta_out>` on the `Agent-Session:` line (replacing any existing `tokens=` field). `duration`, `dispatch`, `interactions`, and `approvals` must be supplied by the orchestrator in the commit message draft per the commit template.
+3. **Appends `decisions=`**: Reads `.git/.decisions-watermark.json` (`{"byte_offset": 0, "file_size": 0}`) and scans new lines in `artefacts/build/metrics/decision-log.jsonl` since the prior commit (resetting offset to `0` if `file_size < byte_offset`). Computes total `calls`, `tokens-in` / `tokens-out`, total `spend-usd` (3 decimal places, or 4 when `0 < spend < 0.001`), and whether any record has `outcome == "degraded"`. When `calls > 0`, appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` to `Agent-Session:` and updates `.git/.decisions-watermark.json`; when `calls == 0`, omits `decisions=` completely.
 
 Edge behaviour
 
-- Merge and squash commit sources are skipped entirely (no token injection).
-- If both deltas are zero, the hook does not touch the message or watermark.
-- The watermark lives outside the repository (next to Claude’s JSONL); deleting or losing it makes the next run attribute a larger delta (everything since the lost baseline)—operators should treat it as part of session-local state, not something to version in git.
+- Merge and squash commit sources are skipped entirely (no token or decision injection).
+- If both `Sys2` deltas are zero, the hook does not touch `tokens=` or its token watermark; `decisions=` still updates independently whenever `decision-log.jsonl` has new `Sys1` records.
+- Watermarks live outside committed history (`.git/.decisions-watermark.json` and session-local `.tokens-watermark` files); deleting or losing them makes the next run attribute a larger delta from the beginning of the underlying log.
 
 ### Tests
 
@@ -1190,9 +1275,9 @@ To prevent the generated projections from drifting out of sync with the canonica
 
 ### Model Tiering (`models.yaml`)
 
-Agent definitions do not hardcode vendor model names (e.g., `claude-3-opus-20240229`). Instead, they declare abstract capability tiers (`small`, `medium`, `large`).
+Agent definitions do not hardcode vendor model names (e.g., `claude-3-opus-20240229`). Instead, `Sys2` agents declare abstract capability tiers (`small`, `medium`, `large`, `thinking`), and `Sys1` decision gates resolve from the `decision` tier (`tiers.decision`).
 
-The `context/models.yaml` file maps these abstract tiers to concrete vendor models per runtime adapter. When `generate_adapters.py` runs, it resolves the tier declared in an agent's frontmatter into the appropriate vendor string for the target platform.
+The `context/models.yaml` file maps these abstract tiers to concrete vendor models per runtime adapter (`generate_adapters.py`), and stores `Sys1` provider definitions (`openrouter`, `typesafe`, `local`, `noop`), calibrated gate thresholds (`tiers.decision.gates`), and `Sys0` `protected-paths` globs (`decide.py`, `config.py`).
 
 ### Manual Integration (Other Runtimes)
 
@@ -1382,7 +1467,8 @@ Every workflow YAML includes a `state_recovery` section listing the files an orc
 1. `context/workflows/continuous-improvement.yaml`
 2. [Continuous improvement (`continuous-improvement.yaml`)](#continuous-improvement-continuous-improvementyaml) (this document — effectiveness and incident handling)
 3. `context/agents/harness-analyst.md`
-4. `context/standards/workflow-standards.md`
+4. `context/skills/tokenomics-audit.md` (`Sys1` Decision Engine ROI and `decision-log.jsonl` reconciliation)
+5. `context/standards/workflow-standards.md`
 
 ### Writing Human-Facing Content (Blogs, Papers, Guides)
 
@@ -1412,5 +1498,6 @@ Every workflow YAML includes a `state_recovery` section listing the files an orc
 | 0.3.0   | 2026-04-13 | Editorial | Versioning policy: `MAJOR.MINOR.PATCH` per [Semantic Versioning 2.0.0](https://semver.org/) (section 8.2); draft documents stay on major version `0`; revision table uses three-part versions. |
 | 0.5.0   | 2026-09-12 | Editorial | Document skills layer in framework topology, source-of-truth tiers, and rules/standards/skills split. |
 | 0.6.0   | 2026-09-15 | AS        | Restate rules/skills/standards split by verification mechanism and runtime projection: rules verified at zero token cost by code; skills verified by LLM-as-a-judge; standards serve as judge rubrics. Update rule overhead to ~1,300 tokens (<1% of 128k–200k windows). Consolidate `british-english.md` + `EARS-notation-requirements.md` into `tech-writing.md`. Add skills catalogue with `bootstrap-workflow.md` and `intent-fidelity.md`. Document that all generated adapter projections are now gitignored. |
+| 0.7.0   | 2026-12-02 | @documentation | Document `Sys0` / `Sys1` / `Sys2` execution split, `context/scripts/decisions/` CLI and 7 co-located gates, `.agent-targets` and `init.sh` pre-flight updates, 4-level `decision-mode` precedence, bounded backoff and `HANDOFF.md` escalation, workflow DoD governance, `secrets.py` `.env` reconciliation, `decision-log.jsonl` / `.decisions-watermark.json` / `decisions=` commit telemetry, and `tiers.decision` calibrated thresholds and `Sys0` `protected-paths`. |
 
 <!-- typst-skip-end -->
