@@ -134,6 +134,7 @@ flowchart TD
     I --> J[Next agent or next session resumes cleanly]
 ```
 
+
 1. The **orchestrator** selects a workflow based on the task type (e.g. `build.yaml` for feature work, `bugfix.yaml` for defect resolution, or `small-task.yaml` when the human wants direct supervision).
 2. The workflow defines the phase sequence: plan, then write failing tests, then implement, then refactor, then review.
 3. For each phase, the orchestrator reads the agent definition, resolves which rules apply by glob-matching the task's files against each rule's scope, and injects them into the spawn prompt.
@@ -256,6 +257,7 @@ flowchart TD
     Repeat -->|"No"| Sys2
 ```
 
+
 ### The Rules, Standards, and Skills Split
 
 The most consequential token-efficiency decision in the framework is separating **Rules**, **Skills**, and **Standards** by **verification mechanism** and **runtime projection** — not by length or topic:
@@ -337,6 +339,8 @@ The framework ships 8 rule-mapped pre-commit validators and 5 repository utility
 | `adapter_drift.py` | Utility | Regenerates all adapter projections in-memory and compares against on-disk files to detect drift. |
 | `verify_typst_formatting.py` | Utility | Validates and formats Markdown files according to Typst typesetting rules. |
 | `subrepo_freshness.py` | Utility | Detects divergence between tracked subrepos and canonical upstream repositories before merge to main. |
+| `file_scope.py` | Utility | Enforces subagent and workflow phase `file_scope` deterministically (`Sys0`) against modified, staged, or explicit paths before committing. |
+| `escape_hatch_audit.py` | Utility | Audits `Sys0` escape hatches (`[docs-ok]` in git history and `# io-boundary` / `mock-allowed` in test files) for `HANDOFF.md` and review gates. |
 
 Consistency compounds. Drift taxes. The templates and validators exist to keep that equation favourable over time.
 
@@ -358,7 +362,7 @@ The `AGENTS.md` projection reads its content from `context/workflows/agents-md.y
 
 **Rule compliance is probabilistic.** Injecting a rule into a spawn prompt does not guarantee the agent will follow it. Models sometimes ignore injected instructions, particularly under context pressure. `Sys0` pre-commit validators and `Sys1` pre-gate screens catch many violations before commit, and `Sys2` review gates catch deeper defects whenever `decision-mode=off` or `Sys1` degrades, though continuous real-time enforcement inside every model step remains out of reach.
 
-**Guardrail escape hatches and prompt-enforced scopes remain.** While the framework separates roles and telemetry, some boundaries are still enforced by convention rather than OS/tool sandboxing. Escape-hatch tokens (`# io-boundary` in `testing.py`, `[docs-ok]` in `framework_docs_staleness.py`) and `git commit --no-verify` can be misused by an agent under pressure to get a commit green, and shallow test satisfaction ("reward hacking" within the rules) still requires `Sys2` semantic review to catch.
+**Guardrail escape hatches and OS sandboxing boundaries.** While `Sys0` now deterministically enforces subagent `file_scope` (`file_scope.py`), blocks `git commit --no-verify` / `git commit -n` / `git push --no-verify` (`safety.py` + `bash-environment.md`), and surfaces `[docs-ok]` and `# io-boundary` escape hatches for review (`escape_hatch_audit.py`), OS/tool sandboxing is still required when a runtime executes shell commands outside `safety.py`. Shallow test satisfaction ("reward hacking" within passing assertions) also remains a `Sys2` semantic review responsibility (`code-review.md`, `testing-standards.md`, `testing.md`).
 
 **Personal agent settings and memories undermine framework authority.** Most agent runtimes load user-level configuration before project-level files. Claude Code reads `~/.claude/CLAUDE.md` and accumulated session memories before it reads the project's `CLAUDE.md` or `AGENTS.md`. Cursor reads user-scoped rules and settings before workspace rules. This means personal preferences, habits, and stale memories can silently override framework rules, standards, and workflows. The framework cannot enforce its operating model if the runtime has already loaded contradictory instructions at higher precedence.
 

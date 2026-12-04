@@ -1047,7 +1047,7 @@ The `commit-message-template.md` is not only for humans formatting commits: it d
 | `domain-rules-template.yaml` | Template for domain-specific constraints |
 | `handoff-template.md` | Standard agent handoff format |
 | `logging-template.md` | Canonical schema for the session metrics log and per-task interruption logs |
-| `pr-description-template.md` | Standard pull request description format |
+| `pr-description-template.md` | Standard pull request description format (including `Efficiency`, `Autonomy`, and per-model `Models & Tokens` / `Sys1` rollup) |
 | `pr-subrepo-checks-template.yml` | GitHub Actions template for validating `context/` subrepo PRs |
 | `pr-subrepo-push-template.yml` | GitHub Actions template for pushing `context/` subrepo updates upstream |
 | `requirements-harness.md` | Harness-level requirements specification template |
@@ -1171,6 +1171,8 @@ Validators are pre-commit hooks stored in `context/scripts/validators/`. Each va
 | `adapter_drift.py` | Utility | Adapter projection synchronisation against canonical context definitions |
 | `verify_typst_formatting.py` | Utility | Typst-compatible Markdown formatting rules on staged files |
 | `subrepo_freshness.py` | Utility | Detects divergence between tracked subrepos and canonical upstream repositories before merge to `main` |
+| `file_scope.py` | Utility | Enforces subagent and workflow phase `file_scope` deterministically (`Sys0`) against modified, staged, or explicit paths before committing |
+| `escape_hatch_audit.py` | Utility | Audits `Sys0` escape hatches (`[docs-ok]` in git history and `# io-boundary` / `mock-allowed` in test files) for `HANDOFF.md` and review gates |
 
 #### `workspace_conventions.py`
 
@@ -1216,7 +1218,7 @@ Body attributions are validated too, because the frontmatter checks cannot see a
 
 #### `adapter_drift.py`
 
-Regenerates all adapter projections in memory and compares them against on-disk projections (`AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, `.agents/skills/`, `.claude/prompts/`, `.clinerules/`, `.cline/skills/`, `.github/prompts/`, `.github/instructions/`, `.github/copilot-instructions.md`, `.openai/prompts/`). Fails if any projection has drifted or is missing.
+Regenerates all adapter projections in memory and compares them against on-disk projections (`AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, `.agents/skills/`, `.claude/prompts/`, `.claude/rules/`, `.clinerules/`, `.cline/skills/`, `.github/prompts/`, `.github/instructions/`, `.github/copilot-instructions.md`, `.openai/prompts/`). All five runtime adapters now project `alwaysApply: true` rules (`.clinerules/`, `.claude/rules/`, `.github/copilot-instructions.md`, `GEMINI.md`, and `.openai/prompts/`). Fails if any projection has drifted or is missing.
 
 #### `verify_typst_formatting.py`
 
@@ -1225,6 +1227,14 @@ Enforces Typst typesetting formatting rules on Markdown documents (ensuring at l
 #### `subrepo_freshness.py`
 
 Pre-commit and CI validator that detects divergence between tracked `git-subrepo` directories and their canonical upstream repositories before merge to `main`, preventing desynchronisation and push rejections.
+
+#### `file_scope.py`
+
+Enforces subagent and workflow phase `file_scope` deterministically (`Sys0`) before committing. Diffs `--git-diff`, `--staged`, or `--paths` against `--scope` globs/prefixes/`all`/`read-only`, `--workflow <path> --phase <id>`, or `--subtask-plan <path> --subtask-id <id>`, exiting non-zero on out-of-scope edits.
+
+#### `escape_hatch_audit.py`
+
+Audits `Sys0` validator escape hatches (`[docs-ok]` in git commit messages and `# io-boundary` / `mock-allowed` / `boundary-mock` in test files), outputting a `## Escape Hatch Audit` summary for `artefacts/build/HANDOFF.md` and review gates. Paired with `[AUDIT]` notices emitted by `framework_docs_staleness.py` and `testing.py`, and deterministic `Sys0` blocking of `git commit --no-verify` / `git commit -n` / `git push --no-verify` in `safety.py`.
 
 #### Hook Activation and Deployment
 
