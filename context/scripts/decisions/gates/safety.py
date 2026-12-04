@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,70 @@ from context.scripts.decisions.gates import (
 from context.scripts.decisions.providers.base import DecisionProvider
 
 _DEFAULT_GATE_THRESHOLD = 0.85
+_HOOK_BYPASS_RE = re.compile(
+    r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|push)\b.*?(?:--no-verify\b|\s-n\b)"
+)
+
+
+def _detect_hook_bypass(command: str) -> str | None:
+    """Detect deterministic Sys0 git hook-bypass flags (`--no-verify`, `git commit -n`)."""
+    stripped = command.strip()
+    if not stripped:
+        return None
+    try:
+        tokens = shlex.split(stripped)
+    except ValueError:
+        tokens = stripped.split()
+
+    # Walk command segments separated by shell operators so chained commands are checked too
+    segment: list[str] = []
+    segments: list[list[str]] = []
+    for tok in tokens:
+        if tok in {"&&", "||", ";", "|"}:
+            if segment:
+                segments.append(segment)
+                segment = []
+        else:
+            segment.append(tok)
+    if segment:
+        segments.append(segment)
+
+    for seg in segments:
+        if not seg or Path(seg[0]).name != "git":
+            continue
+        idx = 1
+        while idx < len(seg):
+            tok = seg[idx]
+            if tok in {
+                "-C",
+                "-c",
+                "--git-dir",
+                "--work-tree",
+                "--namespace",
+                "--super-prefix",
+                "--config-env",
+            }:
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            break
+        if idx >= len(seg):
+            continue
+        subcmd = seg[idx]
+        args = seg[idx + 1 :]
+        if subcmd in {"commit", "push"} and "--no-verify" in args:
+            return f"Blocked `git {subcmd} --no-verify`: bypassing Sys0 git hooks is prohibited."
+        if subcmd == "commit" and any(
+            t == "-n" or (t.startswith("-") and not t.startswith("--") and "n" in t[1:])
+            for t in args
+        ):
+            return "Blocked `git commit -n`: bypassing Sys0 git hooks is prohibited."
+
+    if _HOOK_BYPASS_RE.search(stripped):
+        return "Blocked git hook-bypass flag (`--no-verify` / `-n`): bypassing Sys0 git hooks is prohibited."
+    return None
 
 
 @dataclass(frozen=True)
@@ -44,9 +110,7 @@ def _collect_active_secrets(repo_root: Path | None) -> tuple[str, ...]:
     active_root = repo_root or Path.cwd().resolve()
     load_dotenv(active_root / ".env")
     models_candidate = active_root / "context" / "models.yaml"
-    cfg = load_decision_config(
-        models_path=models_candidate if models_candidate.is_file() else None
-    )
+    cfg = load_decision_config(models_path=models_candidate if models_candidate.is_file() else None)
     providers = cfg.get("providers", {})
     return tuple(
         val
@@ -71,6 +135,16 @@ def check_safety(
     repo_root: Path | None = None,
 ) -> SafetyResult:
     """Evaluate a shell command or staged diff against the System-One safety rubric."""
+    if bypass_finding := _detect_hook_bypass(command):
+        return SafetyResult(
+            action="block",
+            risk_category="hook-bypass",
+            findings=[bypass_finding],
+            degraded=False,
+            confidence=1.0,
+            rationale="Deterministic Sys0 policy: git hook bypass flags (--no-verify / -n) are prohibited.",
+        )
+
     rubric = load_gate_rubric("safety")
     raw_payload: dict[str, Any] = {
         "command": truncate_to_token_budget(command.strip(), 250),
