@@ -1,4 +1,4 @@
-# Hive Mind: Designing an Orchestration Framework for Multi-Agent Software Delivery
+# Hive Mind: Designing a Harness for the Agentic Software Development Lifecycle
 
 **Document Status**: Draft  
 **Version**: 0.7.0  
@@ -10,27 +10,57 @@
 
 ---
 
-## Solving The Coordination Problem
+## Table of Contents
 
-Getting an LLM to write a function is table stakes in 2026. Getting *fifteen* of them to build a system together without losing their context is not.
+1. [Optimising The New Iron Triangle](#optimising-the-new-iron-triangle)
+2. [Scope](#scope)
+3. [Design Principles](#design-principles)
+4. [How the Harness Works](#how-the-harness-works)
+   - [The Layer Model](#the-layer-model)
+   - [Execution Model](#execution-model)
+5. [Optimising Autonomy](#optimising-autonomy)
+   - [Agent Structure and The Roster](#agent-structure-and-the-roster)
+   - [Orchestration Patterns](#orchestration-patterns)
+   - [Workflows as the Autonomy Dial](#workflows-as-the-autonomy-dial)
+   - [Recovery Design](#recovery-design)
+6. [Optimising Tokenomics](#optimising-tokenomics)
+   - [The Three-System Division of Labour](#the-three-system-division-of-labour)
+   - [The Rules, Standards, and Skills Split](#the-rules-standards-and-skills-split)
+   - [Tokenomics and Calibration Trade-Offs](#tokenomics-and-calibration-trade-offs)
+   - [Fault Transparency and DoD Governance](#fault-transparency-and-dod-governance)
+7. [Preserving Intent](#preserving-intent)
+   - [Constraints and Incentives Going In](#constraints-and-incentives-going-in)
+   - [Guardrails Checking the Work Done](#guardrails-checking-the-work-done)
+8. [Portability and Limitations](#portability-and-limitations)
+   - [Portability and Runtime Projections](#portability-and-runtime-projections)
+   - [Limitations](#limitations)
+9. [Further Reading](#further-reading)
+10. [Related Documents](#related-documents)
+11. [Revision History](#revision-history)
 
-Without deliberate coordination, multi-agent workflows break in familiar ways. Agents do not know what the previous agent did so risk redoing work that has already been done. And it's done slightly differently, because each agent makes slightly different judgements. Reviewers lack a consistent standard to check against. Testers write tests against the code as-built rather than the intended interface, ossifying bugs into the test suite. Sessions compact mid-sprint, systemising forgetfulness. The symptoms look unpredictable, a different thing going wrong each time. But the outcome is the same: wasted effort, no consistency, incorrect assumptions, and no mechanism to prevent any of it. These are coordination problems, and they require coordination solutions.
+---
 
-This document describes a framework designed to solve them. It is structured as a portable `context/` directory that encodes who does work, how work should be done, when work happens, what gets produced, and how quality is maintained. The patterns it applies (specialisation, explicit orchestration, durable context, verification over assertion) draw on established practices in distributed systems engineering and software delivery, adapted here for multi-agent coordination.
+## Optimising The New Iron Triangle
+
+![The New Iron Triangle](diagrams/new-iron-triangle.png)
+
+At its core, software engineering has always been a capital problem rather than an engineering problem. The challenge remains to build something that solves a great need but is affordable by the organisation and its customers. 
+
+This tension is expressed in the concept of an inviolable Iron Triangle. In the age of the (human) Software Development Lifecycle (SDLC) the Iron Triange was expressed as Time- Cost- Scope: keep to a deadline but trade scope and probably spend more to do so; or keep to a strict budget but choose either to spend longer or achieve less scope (or both); or maintain scope with open-ended time and/or budget.
+
+With the advent of the Agentic Software Development Lifecycle (ADLC) the Iron Triange still exists but with different sides: Autonomy- Tokenomics- Intent. Autonomy is how long an agent can run and still produce accurate results safely. Tokenomics is the idea that not all tokens are created equally and their use should be optimised. The new work is no longer about creating outcomes but defining the problem space; this is Intent.
+
+This document describes a framework designed to optimise the new Iron Triangle. It is a full agent harness that attempts to enable the developer to choose which side of the triange to optimise. It is structured as a portable `context/` directory that encodes features that optimise each side: who does work, how work should be done, when work happens, what gets produced, and how quality is maintained.
 
 ---
 
 ## Scope
 
-This is an **orchestration framework**, not an application architecture. It does not prescribe how to structure FastAPI routes or React components. It prescribes how AI agents should coordinate whilst building them.
+At its core, this harness is an **orchestration framework** rather an application architecture. It does not prescribe how to structure app routes or components; rather it prescribes how AI agents should coordinate whilst building them. It is not opinionated as to how to optimise the Iron Triangle; rather it implements optional mechanisms to do so:
 
-It answers five questions:
-
-- **Who** does work? Specialised agent definitions.
-- **How** should work be done? Standards and rules.
-- **When** does work happen? Workflow phase definitions.
-- **What** gets produced? Templates and output conventions.
-- **How is quality maintained?** Review gates, tests, and validators.
+- **Autonomy**: hive agent orchestration model comprising specialied agents, their skills, workflows and templates that assures repeatable autonomous work.
+- **Tokenomics**: token-efficient system-zero, system-one, system-two execution model.
+- **Intent**: context hierarchy of standards and rules coupled with review gates and validators that preserves intent.
 
 ---
 
@@ -40,13 +70,11 @@ Three strategic ideas shape every structural decision: if it matters, it should 
 
 **Everything important is code.** Specifications, rules, agent definitions, workflows, templates, and handoffs are all versioned artefacts in the repository. The `context/` directory is the codified operating model. If knowledge is not committed and governed, it drifts, and drifted context degrades agent output more reliably than a weak model does.
 
-**Optimise for Autonomy, Tokenomics, and Intent Preservation.** These three Non-Functional Requirements (NFRs) replace the legacy iron triangle of Time, Cost, and Scope. Autonomy measures how long an agentic system can run without human intervention. Tokenomics measures the fully loaded cost of verifying output, not just generating it. Intent Preservation ensures human design intent survives delegation and context compaction. The framework balances these three axes by routing deterministic assertions to zero-token scripts (`Sys0`), context pruning and structured gating to sub-1k-token decision models (`Sys1`), and open-ended synthesis to generative agents (`Sys2`).
-
 **Context durability has higher leverage than code quality.** Code quality is downstream of context quality. An agent that receives a clear handoff, a focused task, and the correct rules will produce better code than a capable agent operating blind. The critical path is usually context plus workflow, not model capability; a better model with poor context loses to a weaker model with strong context. The framework treats documentation, tasks, and handoffs as first-class deliverables, not optional support material.
 
 **Policy and explanation serve different purposes.** Rules are short, binary, and cheap to inject into agent prompts. Standards are rich, contextual, and expensive to load. Merging them would force a choice between token-efficient prompts and comprehensive reference material. Separating them serves both needs without compromise. (The token cost analysis appears in [The Rules, Standards, and Skills Split](#the-rules-standards-and-skills-split) below.)
 
-**Specialist agents outperform generalists at the cost of coordination overhead.** A single large prompt that covers all responsibilities tends toward diluted output. Fifteen focused agents, each with a bounded responsibility, a curated rule set, and a defined workflow position, produce more reliable work and cleaner handoffs. The trade-off is real: 15 agents means 15 handoff boundaries and 15 prompt injections. For production-quality work, the improved output quality and accountability justify this cost.
+**Specialist agents outperform generalists on complex, parallelisable, or context-heavy work — at the cost of coordination overhead.** A single large prompt that covers all responsibilities tends toward diluted output. Fifteen focused agents, each with a bounded responsibility, a curated rule set, and a defined workflow position, produce more reliable work and cleaner handoffs when a task spans multiple domains or risks context pollution. The trade-off is real: 15 agents means 15 handoff boundaries, 15 prompt injections, and higher token spend. For simpler, tightly scoped tasks, a single well-prompted agent with good tools (via `small-task.yaml`) avoids that coordination tax; for production-quality multi-domain delivery, the improved output quality and accountability justify the cost.
 
 **The orchestrator controls the blast radius.** The orchestrator selects the agent, constrains the files it may touch, injects only the relevant rules and standards, monitors progress, and sequences the commits. No agent has unconstrained access to the repository. This is why the framework defaults to a hive model rather than a swarm: specialist agents work within bounded scopes under centralised coordination, rather than exploring the problem space independently. The orchestrator carries the coordination cost so that individual agents remain focused and their impact remains contained.
 
@@ -60,9 +88,15 @@ Three strategic ideas shape every structural decision: if it matters, it should 
 
 **Portability is a structural requirement.** Agent definitions are markdown files. Workflows are YAML. The framework includes deterministic adapter generators for Antigravity/Gemini, Claude Code, Cline, GitHub Copilot, and OpenAI/Codex. Illustrative guidance for LangGraph, CrewAI, AutoGen, and IDE-based systems is maintained in the reference document for runtimes without a built adapter. The design ensures that no single tool is a hard dependency. See `context/docs/agentic-framework-reference.md` (Portability and Framework Adapters) for cross-runtime integration guidance.
 
+These design principles together enable the overarching principle: **Optimise for Autonomy, Tokenomics, and Intent Preservation.** 
+
 ---
 
-## The Layer Model
+## How the Harness Works
+
+Before examining how the harness optimises each side of the Iron Triangle, it helps to see the static map of the `context/` directory and the runtime loop that connects its parts.
+
+### The Layer Model
 
 The framework is organised as a context hierarchy: a layered directory structure ordered below by how frequently each layer is accessed during execution. The layers that touch every agent spawn sit at the top; the layers consulted once per task or occasionally sit at the bottom.
 
@@ -80,9 +114,7 @@ The framework is organised as a context hierarchy: a layered directory structure
 
 The layering determines where changes should be made. To change what agents do, edit a workflow. To change how they do it, edit a standard or rule. To change who does it, edit an agent definition. To change what the output looks like, edit a template. To add procedural steps for complex tools, add a skill. Nothing bleeds across boundaries unless explicitly designed to.
 
----
-
-## Execution Model
+### Execution Model
 
 ![Execution Model](diagrams/execution-model.png)
 
@@ -102,8 +134,7 @@ flowchart TD
     I --> J[Next agent or next session resumes cleanly]
 ```
 
-
-1. The **orchestrator** selects a workflow based on the task type (e.g. `build.yaml` for feature work, `bugfix.yaml` for defect resolution).
+1. The **orchestrator** selects a workflow based on the task type (e.g. `build.yaml` for feature work, `bugfix.yaml` for defect resolution, or `small-task.yaml` when the human wants direct supervision).
 2. The workflow defines the phase sequence: plan, then write failing tests, then implement, then refactor, then review.
 3. For each phase, the orchestrator reads the agent definition, resolves which rules apply by glob-matching the task's files against each rule's scope, and injects them into the spawn prompt.
 4. The agent executes within its assigned file scope. Agents do not commit; only the orchestrator commits, one at a time, preventing ref-lock collisions when parallel agents finish simultaneously.
@@ -114,44 +145,84 @@ The core design decision: orchestration state lives on disk, not in a conversati
 
 ---
 
-## Source of Truth Hierarchy
+## Optimising Autonomy
 
-Not all framework files carry equal authority. Some define behaviour; others project or summarise it. Editing the wrong tier is a common contributor mistake.
+Autonomy in the ADLC is not simply letting a model run unattended; it is **how long an agent system can run and still produce accurate results safely**. The framework achieves repeatable autonomy by decomposing work across specialised agent structures, coordinating them with explicit orchestration patterns, letting the operator dial supervision up or down via workflows, and treating session recovery as a first-class design concern.
 
-| Tier | Examples | Action |
-|------|----------|--------|
-| **Authoritative** | `context/workflows/agents-md.yaml` (AGENTS.md content source), phase workflows (`context/workflows/*.yaml`), `context/agents/*.md`, `context/rules/*.mdc`, `context/standards/*.md`, `context/skills/*.md`, `context/models.yaml` | Edit these to change framework behaviour. `context/workflows/agents-md.yaml` is a lightweight content file (no phase DAG `name:` key) that the adapter generator reads as the source of truth for AGENTS.md. |
-| **Derived** | `AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, `.agents/skills/`, `.clinerules/`, `.cline/skills/`, `.github/prompts/`, `.openai/` | Read for orientation; never hand-edit. Regenerate from source. |
-| **Operator guidance** | `context/docs/*.md`, `README.md`, this document | Use to understand and apply the framework |
-| **Enforcement** | `context/scripts/validators/*`, `context/scripts/prepare-commit-msg.*` | Use to keep the repository aligned with the design |
+### Agent Structure and The Roster
 
-The principle: change the authoritative source, let derived projections follow.
+A single generalist prompt carrying every engineering, testing, security, and operational rule suffers from attention dilution and blurred accountability. Instead, the framework defines 15 specialised agents, organised by **kind of judgement** rather than technology alone:
+
+- **Discovery**: `product-owner` (elicitation mode understands the problem, structuring mode formalises it)
+- **Design**: `solution-architect` (including the canonical OpenAPI contract), `ui-designer`
+- **Implementation**: `python-coder`, `typescript-coder`
+- **Testing**: `functional-tester` (TDD), `ui-tester` (browser automation)
+- **Review**: `tech-lead` (the gate), `code-reviewer`, `principles-reviewer`, `security-tester`
+- **Operations**: `devops`, `documentation`, `harness-analyst` (owns the agent-facing harness; workflow-analysis and tokenomics-audit lenses)
+- **Coordination**: `orchestrator`
+
+Each agent definition is structured to make autonomous execution reliable:
+
+1. **Declarative frontmatter**: Declares the exact rules, standards, and skills the role requires. At spawn time, `@orchestrator` resolves applicable rules by matching file globs against the task scope, injecting only what is relevant.
+2. **Bounded responsibility and file scope**: Each role owns a narrow slice of judgement (e.g. writing failing tests vs. implementing production code vs. reviewing principles) and operates only within its assigned file scope.
+3. **Explicit handoff contract**: Agents do not commit directly and do not improvise downstream steps; they return structured artefacts and handoff notes to `@orchestrator`.
+
+This produces narrow, focused prompts with clear handoff boundaries, which extends the safe autonomy horizon before drift or context rot sets in. The roster is extensible: copy the agent template, fill in the frontmatter, add the agent to a workflow phase, and regenerate.
+
+### Orchestration Patterns
+
+Specialised agents are only as effective as the coordination between them. The framework documents four shipped coordination patterns, from simple to complex:
+
+1. **Single Agent**: one specialist, one task, no dependencies.
+2. **Sequential Chain**: agents in strict order (A then B then C).
+3. **Hive**: parallel agents sharing artefacts (tests, API specs, plans) with coordination points before and after — this is what `parallel: true` means in shipped workflow YAML.
+4. **Iterative Loop**: review-fix cycles until approval.
+
+**Parallel swarm** (independent agents exploring alternative solutions in parallel) is **not** encoded in `context/workflows/*.yaml`; it appears only as forward-looking product narrative in `context/docs/vision.md` and under **Limitations** below.
+
+Production workflows combine these patterns. **Design** adds one parallel phase (database and API designers on the same architecture handoff). **Build** uses a sequential chain for planning, a **hive** for parallel Python and TypeScript implementation against the **same** test contract (with disjoint file scopes), parallel **review** passes that still share one plan or codebase, and iterative loops at quality gates. Most `parallel: true` phases in the shipped YAML are hive-style coordination, not independent “swarms.” The hive pattern is the hardest to manage well and where explicit orchestration adds the most value. The framework's title reflects this emphasis.
+
+### Workflows as the Autonomy Dial
+
+Workflows are YAML files encoding phase dependencies, agent assignments, quality gates, validation criteria, state recovery procedures, and execution rules. Storing orchestration logic in versionable YAML rather than ad hoc conversation makes it inspectable, diffable, reviewable, and recoverable after context compaction.
+
+Crucially, the workflow set lets the human operator **choose how much autonomy to grant** versus how closely to supervise. The framework ships nine workflows:
+
+| Workflow | Purpose |
+|----------|---------|
+| **design** | Discovery through design review; run before build |
+| **build** | Primary TDD loop: plan, red, green, blue, review, regress, docs cleanup |
+| **prototype** | Fast iteration, no quality gates; rewrite before production |
+| **deploy** | GCP cloud deployment after local verification |
+| **bugfix** | Empirical reproduction, diagnosis, fix, verification |
+| **full-test** | Complete regression across all modules |
+| **content** | Human-facing writing with personas |
+| **continuous-improvement** | Incident response and retrospective analysis (proactive review is a mode) |
+| **small-task** | Small implementation done directly by the default agent (the orchestrator when it does not delegate), gated on human approval |
+
+Per-file summaries, phase tables, and how **design → build → deploy** compose as default delivery: `context/docs/agentic-framework-reference.md` (Workflows).
+
+When full autonomous delivery is desired, `design.yaml` and `build.yaml` run multi-agent phases, TDD cycles, and automated review gates with minimal human interruption. For repeatable delivery, inspectable YAML workflows outperform ad hoc improvisation; where the path cannot be fixed upfront, the framework provides explicit alternatives: `prototype.yaml` strips away gates for fast exploration, `design.yaml` puts more capable models upfront to resolve architectural uncertainty before build starts, and `bugfix.yaml` follows an empirical reproduction-and-diagnosis loop rather than a predetermined feature plan.
+
+When the developer wants to **stay closely involved and supervise directly**, `small-task.yaml` provides a sanctioned human-in-the-loop (HITL) path. In `small-task`, the default agent (`orchestrator` acting in non-delegating mode) implements directly using the matching skill without spawning subagents, presents the diff, and waits for explicit human `APPROVED` sign-off before committing. Built-in pre-flight fitness heuristics (`H1`–`H8`, e.g. flagging `> 3` files or `> 100` lines as `AMBER`, and `> 5` files, `> 200` lines, or task-decomposition needs as `RED`) and an overshoot protocol ensure that if a "small" task grows mid-run, the agent pauses and escalates rather than silently drifting into unreviewed autonomous work.
+
+### Recovery Design
+
+Long autonomous runs inevitably hit context compaction: accumulated conversational state vanishes and the next turn starts cold. The framework treats this systemised forgetfulness as a first-class design concern rather than an edge case.
+
+Workflow YAMLs include a `state_recovery` section listing the workflow-specific files an orchestrator reads to reconstruct its position; generic recovery steps live in `orchestrator.md` (§State Recovery Protocol). Every agent handoff writes durable state to disk. `artefacts/build/HANDOFF.md` records the active phase *before* agents are spawned — not after they report back — alongside the active `**Decision-Mode**` status and any degraded-mode rationale. This ensures both phase and governance state survive compaction mid-execution.
+
+The overhead is real: pre-spawn handoff writes and `state_recovery` blocks in every workflow. The justification is straightforward: a single failed recovery (agents re-reading entire codebases, duplicating completed work, or losing review context) breaks autonomy and wastes more tokens than the cumulative cost of pre-emptive state recording. Durable context is also the primary defence against the comprehension gap, where agent throughput outpaces the organisation's ability to understand what changed.
 
 ---
 
-## The Rules, Standards, and Skills Split
+## Optimising Tokenomics
 
-This is the most consequential design decision in the framework. The separation is enforced by **verification mechanism** and **runtime projection** — not by length or topic.
+Not all tokens are created equal. Paying a frontier reasoning model (`Sys2`) to verify deterministic syntax invariants, read every standard on every spawn, or triage repetitive stack traces wastes inference spend and dilutes attention. The framework optimises tokenomics by **pushing verification and classification down the stack** and **delivering context just-in-time**.
 
-**Rules** are deterministic invariants. Binary: followed or not. Verified at **zero token cost** by code (pre-commit hooks, linters, AST parsers). *If it requires an LLM to verify, it is not a rule.* They split into two projection modes:
-- `alwaysApply: true`: injected into every agent spawn. Must be aggressively succinct. Currently ~1,300 tokens total — less than 1% of a 128k–200k context window, under 0.1% on 1M+ models.
-- `alwaysApply: false`: injected JIT by glob match. Still succinct; domain-specific.
+### The Three-System Division of Labour
 
-Content is pure constraints: no tutorials, no explanations.
-
-**Skills** are procedural runbooks. "How to accomplish X." Verified by **LLM-as-a-judge**: an agent executes the skill; a reviewer agent checks the outcome. Injected JIT when an agent matches globs or needs to navigate a complex boundary. Step-by-step instructions, tool commands, code snippets.
-
-**Standards** are the reference canon and benchmark rubrics. "What good looks like and why." Used as the **evaluation rubric** against which LLM judges assess skill execution. Loaded JIT by any agent that needs them — design and dev agents when they need deep context on a decision, reviewer agents when evaluating output. Architectural patterns, design philosophy, trade-offs, detailed rationale.
-
-The split is driven by the operating triangle: execution time, token cost, and autonomy horizon. A typical agent spawn injects 5–8 rules at ~100–200 tokens each, plus the agent definition at ~500–1,000 tokens — roughly 1,500–2,500 tokens of framework overhead. Loading a single full standard would add 2,000–5,000 tokens. The split keeps the execution path lean, the reference path comprehensive, and the procedural path available JIT via skills.
-
-An agent executing a simple Python task needs the 15-token rule that says "run tests with `uv run pytest`." A reviewer evaluating test sufficiency needs the full testing standard. A coder navigating a `uv` PEP 723 inline script needs the `python-scripting` skill. The framework serves all three without forcing any to carry the others' weight.
-
----
-
-## The Three-System Division of Labour
-
-Generative language models excel at open-ended synthesis, yet paying a large reasoning model to verify deterministic invariants or read bloated context files wastes tokens and degrades focus. The framework resolves this by partitioning cognitive and verification work across three complementary execution layers.
+The framework partitions cognitive and verification work across three complementary execution layers:
 
 | System | Mechanism | Architectural Role | Token Budget |
 | :--- | :--- | :--- | :--- |
@@ -184,10 +255,24 @@ flowchart TD
     Repeat -->|"No"| Sys2
 ```
 
+### The Rules, Standards, and Skills Split
+
+The most consequential token-efficiency decision in the framework is separating **Rules**, **Skills**, and **Standards** by **verification mechanism** and **runtime projection** — not by length or topic:
+
+- **Rules** are deterministic invariants. Binary: followed or not. Verified at **zero token cost** by code (pre-commit hooks, linters, AST parsers). *If it requires an LLM to verify, it is not a rule.* They split into two projection modes:
+  - `alwaysApply: true`: injected into every agent spawn. Must be aggressively succinct. Currently ~1,300 tokens total — less than 1% of a 128k–200k context window, under 0.1% on 1M+ models.
+  - `alwaysApply: false`: injected JIT by glob match. Still succinct; domain-specific.
+  Content is pure constraints: no tutorials, no explanations.
+- **Skills** are procedural runbooks. "How to accomplish X." Verified by **LLM-as-a-judge**: one agent executes the skill, and a separate reviewer agent checks the outcome. Because LLM judges exhibit known biases (self-enhancement when judging their own outputs, verbosity bias, and position bias), the framework intentionally separates execution from verification across distinct specialist agents rather than letting an agent grade its own work. Injected JIT when an agent matches globs or needs to navigate a complex boundary. Step-by-step instructions, tool commands, code snippets.
+- **Standards** are the reference canon and benchmark rubrics. "What good looks like and why." Used as the **evaluation rubric** against which LLM judges assess skill execution. Loaded JIT by any agent that needs them — design and dev agents when they need deep context on a decision, reviewer agents when evaluating output. Architectural patterns, design philosophy, trade-offs, detailed rationale.
+
+The split is driven by the Iron Triangle (Autonomy, Tokenomics, Intent). A typical agent spawn injects 5–8 rules at ~100–200 tokens each, plus the agent definition at ~500–1,000 tokens — roughly 1,500–2,500 tokens of framework overhead. Loading a single full standard would add 2,000–5,000 tokens. The split keeps the execution path lean, the reference path comprehensive, and the procedural path available JIT via skills.
+
+An agent executing a simple Python task needs the 15-token rule that says "run tests with `uv run pytest`." A reviewer evaluating test sufficiency needs the full testing standard. A coder navigating a `uv` PEP 723 inline script needs the `python-scripting` skill. The framework serves all three without forcing any to carry the others' weight.
 
 ### Tokenomics and Calibration Trade-Offs
 
-In agentic software delivery, the cost of verifying output exceeds the cost of generating it. Flooding a `Sys2` context window with every standard, full stack traces, or redundant specialist panels raises inference spend whilst diluting attention. Pushing verification down the stack restores the balance across Autonomy, Tokenomics, and Intent Preservation:
+In agentic software delivery, the cost of verifying output often exceeds the cost of generating it. Flooding a `Sys2` context window with every standard, full stack traces, or redundant specialist panels raises inference spend whilst diluting attention. Pushing verification down the stack restores the balance:
 
 - **Move binary invariants to `Sys0`**: Format rules, secret detection, import boundaries, and test-style checks cost `0` tokens when executed by pre-commit scripts rather than LLM reviewers.
 - **Move classification and pruning to `Sys1`**: Co-located gates keep `Sys1` input payloads within `<= 1,000` tokens (`max-input-tokens: 700` in rubrics) so `prune` caps injected subagent context below `2,500` tokens, `fitness` screens `small-task.yaml` heuristics (`H1` to `H8`) with deterministic `RED` overrides, `triage` condenses repeated failures off-context below `300` tokens, `derive-drift` ranks doc-versus-code drift, and `compliance`/`safety` screen artefacts and commands before commit.
@@ -205,86 +290,36 @@ External decision providers fail through rate limits, transient outages, expired
 
 Execution mode resolves deterministically across four levels: CLI flag or environment variable (`--decision-mode`, `DECISION_MODE`), branch override in `artefacts/build/tasks-{branch}.md` or `HANDOFF.md`, repository default in `.agent-targets` (`decision-engine=` and `decision-mode=`), and a safe fallback to `off` (`noop`). Adherence is governed by each workflow's Definition of Done (DoD) rather than brittle pre-commit diff blockers. Both `decision-mode=off` and any `Sys1` fault fail open to `Sys2` and fail closed on quality: they never emit `APPROVED`, `short-circuit`, or a skipped `gate: true` review. Setting `decision-mode=off` legitimately requires recording the rationale in `HANDOFF.md` and completing the underlying evaluation in `Sys2`.
 
----
-
-## The Agent Roster
-
-The framework defines 15 specialised agents, organised by kind of judgement rather than technology alone:
-
-- **Discovery**: `product-owner` (elicitation mode understands the problem, structuring mode formalises it)
-- **Design**: `solution-architect` (including the canonical OpenAPI contract), `ui-designer`
-- **Implementation**: `python-coder`, `typescript-coder`
-- **Testing**: `functional-tester` (TDD), `ui-tester` (browser automation)
-- **Review**: `tech-lead` (the gate), `code-reviewer`, `principles-reviewer`, `security-tester`
-- **Operations**: `devops`, `documentation`, `harness-analyst` (owns the agent-facing harness; workflow-analysis and tokenomics-audit lenses)
-- **Coordination**: `orchestrator`
-
-Each agent's frontmatter declares which rules and standards it requires. The orchestrator resolves the applicable rules by matching file globs against the task scope, injecting only what is relevant.
-
-This produces narrow, focused prompts with clear handoff boundaries. The roster is extensible: copy the agent template, fill in the frontmatter, add the agent to a workflow phase, and regenerate.
-
-**Adapters are generated, not authored.** The `generate_adapters.py` CLI compiles all five native runtime projections (Antigravity/Gemini, Claude Code, Cline, GitHub Copilot, and OpenAI/Codex) from the same canonical sources in a single invocation, with smart change detection and per-target filtering. This is a unified CLI, not a single-file generator. It produces `AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, and runtime-specific prompts and skills.
-
-The `AGENTS.md` projection reads its content from `context/workflows/agents-md.yaml` — a lightweight workflow file containing the token-efficient source of truth for AGENTS.md prose sections (Harness Context, Project Context). It is not a phase DAG (no `name:` key) so the canonical loader skips it; the adapter generator reads it directly via `source_file`. The Runtime Context section is generator-owned, rendered as self-identifying conditional bullets from the active target set (`.agent-targets`), each pointing at one runtime's real projection path. The generator is a thin adapter; the sources are the portable asset. The generator is also the enforcement point for consistency. If an agent definition references a rule that does not exist, or a workflow references an agent that has no definition, the mismatch surfaces at generation time rather than at runtime. Editing derived projections by hand is always wrong; editing the sources and regenerating is the only valid path.
+To close the tokenomics feedback loop, agent session telemetry is recorded in git commits via a `prepare-commit-msg` hook. This multi-runtime token extractor reads `Sys2` telemetry from Antigravity (SQLite protobuf), GitHub Copilot (JSONL), Claude Code (JSONL), and Codex, using per-runtime watermark files for incremental delta computation. It injects `tokens=<in>K/<out>K` into every `Agent-Session:` commit trailer, and never blocks the commit on extraction failure. For `Sys1` decisions, `context/scripts/decisions/telemetry.py` appends one `kebab-case` JSONL record per invocation to `artefacts/build/metrics/decision-log.jsonl`, and `prepare-commit-msg.py` uses `.git/.decisions-watermark.json` to append `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` whenever `Sys1` calls occurred since the previous commit. Token usage, `Sys1` decision tokens and spend, duration, and interaction count are all reconstructable from `git log`, eliminating the need for a separate metrics database.
 
 ---
 
-## Workflow Architecture
+## Preserving Intent
 
-Workflows are YAML files encoding phase dependencies, agent assignments, quality gates, validation criteria, state recovery procedures, and execution rules. The framework ships nine:
+High autonomy and low token spend are useless if the agent solves the wrong problem or quietly cuts corners to make a build appear green. Preserving intent requires two complementary halves: **constraints and incentives going into the work**, and **independent guardrails checking the work done**.
 
-| Workflow | Purpose |
-|----------|---------|
-| **design** | Discovery through design review; run before build |
-| **build** | Primary TDD loop: plan, red, green, blue, review, regress, docs cleanup |
-| **prototype** | Fast iteration, no quality gates; rewrite before production |
-| **deploy** | GCP cloud deployment after local verification |
-| **bugfix** | Empirical reproduction, diagnosis, fix, verification |
-| **full-test** | Complete regression across all modules |
-| **content** | Human-facing writing with personas |
-| **continuous-improvement** | Incident response and retrospective analysis (proactive review is a mode) |
-| **small-task** | Small implementation done directly by the default agent (the orchestrator when it does not delegate), gated on human approval |
+### Constraints and Incentives Going In
 
-Per-file summaries, phase tables, and how **design → build → deploy** compose as default delivery: `context/docs/agentic-framework-reference.md` (Workflows).
+Before an agent writes a line of code, the context hierarchy shapes what it can see, what shape its output must take, and what behaviour is rewarded:
 
-Storing orchestration logic in versionable YAML rather than ad hoc conversation makes it inspectable, diffable, reviewable, and recoverable after context compaction. The orchestration process itself is a governed, versioned artefact. The trade-off is reduced flexibility for novel situations. The `prototype.yaml` workflow addresses this by providing a minimal path with no gates or rigid sequencing, suited to exploratory work where speed matters more than rigour. For production-quality work, inspectable process consistently outperforms adaptive improvisation.
+- **Rules as hard boundaries**: `context/rules/` defines binary invariants (toolchain discipline, workspace conventions, secrets hygiene, testing style) injected at spawn time so agents know the non-negotiables upfront.
+- **Templates as structural contracts**: The framework ships 14 output templates standardising requirements, tasks, bugs, reviews, handoffs, design docs, commit messages, PR descriptions, and agent definitions. Standardised shapes reduce cognitive load for both producing and consuming agents, and make downstream automation reliable.
+- **Standards and Skills as quality rubrics**: Standards (`context/standards/`) define what good looks like and why, whilst Skills (`context/skills/`) give step-by-step runbooks for complex boundaries so agents do not have to guess.
+- **Incentives against guardrail subversion**: Most agent shortcutting happens when a model is implicitly rewarded for "finishing" at all costs. The framework counters this structurally:
+  - *Separation of powers*: Subagents cannot commit (`workspace-conventions.md`); test authorship (`functional-tester`), implementation (`python-coder`/`typescript-coder`), and review (`tech-lead`, `code-reviewer`, `principles-reviewer`, `security-tester`) are separate roles, so agents cannot grade their own homework.
+  - *Rewarding escalation over silent failure*: `multi-agent-collaboration.md` explicitly mandates stopping on high-impact uncertainty and forbids declaring success early when blocked; `bash-environment.md` forbids silent tool fallbacks.
+  - *Preserving momentum without hiding defects*: When a non-blocking warning or missing tool surfaces, `orchestrator.md` logs a one-line `INSTEAD` entry in `artefacts/build/bugs.md` before committing, removing the incentive to silence linters just to keep moving.
+  - *Sanctioned escape hatches*: `small-task.yaml` and `prototype.yaml` give the operator explicit ways to right-size rigour rather than forcing oversized ceremony onto simple changes.
 
----
+### Guardrails Checking the Work Done
 
-## Orchestration Patterns
+Constraints going in are necessary, but not sufficient — *a rule without a validator is a suggestion that we trust agents will follow; a rule with a validator is an enforceable standard.* Coming out of execution, intent is verified across three layers:
 
-The framework documents five coordination patterns, from simple to complex:
+1. **`Sys0` pre-commit and utility validators**: Deterministic Python checks run at commit time at zero token cost.
+2. **`Sys1` pre-gate screens**: Calibrated `compliance`, `safety`, and `derive-drift` gates screen artefacts, commands, and doc-versus-code drift before commit.
+3. **`Sys2` independent review gates and tamper-resistant telemetry**: `@orchestrator` validates subagent reports against workflow `validation:` blocks rather than taking them at face value, specialist reviewers inspect semantic quality, and `prepare-commit-msg.sh` populates `Agent-Session:` (`tool=`, `model=`, `tokens=`) directly from runtime telemetry — rejecting hand-written trailers that telemetry contradicts.
 
-1. **Single Agent**: one specialist, one task, no dependencies
-2. **Sequential Chain**: agents in strict order (A then B then C)
-3. **Hive**: parallel agents sharing artefacts (tests, API specs, plans) with coordination points before and after — this is what `parallel: true` means in shipped workflow YAML
-4. **Iterative Loop**: review-fix cycles until approval
-
-**Parallel swarm** (independent agents exploring alternative solutions in parallel) is **not** encoded in `context/workflows/*.yaml`; it appears only as forward-looking product narrative in `context/docs/vision.md` and under **Limitations** below.
-
-Production workflows combine these. **Design** adds one parallel phase (database and API designers on the same architecture handoff). **Build** uses a sequential chain for planning, a **hive** for parallel Python and TypeScript implementation against the **same** test contract (with disjoint file scopes), parallel **review** passes that still share one plan or codebase, and iterative loops at quality gates. Most `parallel: true` phases in the shipped YAML are hive-style coordination, not independent “swarms.” The hive pattern is the hardest to manage well and where explicit orchestration adds the most value. The framework's title reflects this emphasis.
-
----
-
-## Recovery Design
-
-Context compaction during active work is a routine occurrence in long-running agent sessions: all accumulated state vanishes and the next agent starts from zero. The framework treats this systemised forgetfulness as a first-class design concern rather than an edge case.
-
-Workflow YAMLs include a `state_recovery` section with the workflow-specific files an orchestrator reads to reconstruct its position; the generic recovery steps live in `orchestrator.md` §State Recovery Protocol. Every agent handoff writes durable state to disk. The `HANDOFF.md` file records the active phase *before* agents are spawned, not after they report back, alongside the active `**Decision-Mode**` status and any degraded-mode rationale. This ensures both phase and governance state survive compaction during execution.
-
-Agent session telemetry is recorded in git commits via a `prepare-commit-msg` hook. This multi-runtime token extractor reads `Sys2` telemetry from Antigravity (SQLite protobuf), GitHub Copilot (JSONL), Claude Code (JSONL), and Codex, using per-runtime watermark files for incremental delta computation. It injects `tokens=<in>K/<out>K` into every `Agent-Session:` commit trailer, and never blocks the commit on extraction failure. For `Sys1` decisions, `context/scripts/decisions/telemetry.py` appends one `kebab-case` JSONL record per invocation to `artefacts/build/metrics/decision-log.jsonl`, and `prepare-commit-msg.py` uses `.git/.decisions-watermark.json` to append `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` whenever `Sys1` calls occurred since the previous commit. Token usage, `Sys1` decision tokens and spend, duration, and interaction count are all reconstructable from `git log`, eliminating the need for a separate metrics database.
-
-The overhead is real: pre-spawn handoff writes, `state_recovery` blocks in every workflow, telemetry in every commit. The justification is straightforward: a single failed recovery (agents re-reading entire codebases, duplicating completed work, losing review context) wastes more tokens than the cumulative cost of pre-emptive state recording. Durable context is also the primary defence against the comprehension gap, where agent throughput outpaces the organisation's ability to understand what changed. If the trail of decisions is inspectable, both agents and humans can reconstruct what happened without relying on conversation memory.
-
----
-
-## Templates and Validators
-
-The framework ships 14 output templates, 8 rule-mapped pre-commit validators, and repository utility validators.
-
-**Templates** standardise recurring artefacts: requirements, tasks, bugs, reviews, handoffs, design docs, commit messages, PR descriptions, and agent definitions. Standardised shapes reduce cognitive load for both producing and consuming agents, and make downstream automation reliable.
-
-**Validators** enforce rules at commit time. A rule without a validator is a suggestion that we trust agents will follow. A rule with a validator is an enforceable standard.
+The framework ships 8 rule-mapped pre-commit validators and repository utility validators:
 
 | Validator | Rule / Purpose | How it works |
 |-----------|----------------|-------------|
@@ -307,11 +342,21 @@ Validators are activated in host repositories during project bootstrap (`bootstr
 
 ---
 
-## Limitations
+## Portability and Limitations
+
+### Portability and Runtime Projections
+
+**Adapters are generated, not authored.** The `generate_adapters.py` CLI compiles all five native runtime projections (Antigravity/Gemini, Claude Code, Cline, GitHub Copilot, and OpenAI/Codex) from the same canonical sources in a single invocation, with smart change detection and per-target filtering. This is a unified CLI, not a single-file generator. It produces `AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, and runtime-specific prompts and skills.
+
+The `AGENTS.md` projection reads its content from `context/workflows/agents-md.yaml` — a lightweight workflow file containing the token-efficient source of truth for `AGENTS.md` prose sections (Harness Context, Project Context). It is not a phase DAG (no `name:` key) so the canonical loader skips it; the adapter generator reads it directly via `source_file`. The Runtime Context section is generator-owned, rendered as self-identifying conditional bullets from the active target set (`.agent-targets`), each pointing at one runtime's real projection path. The generator is a thin adapter; the sources are the portable asset. The generator is also the enforcement point for consistency. If an agent definition references a rule that does not exist, or a workflow references an agent that has no definition, the mismatch surfaces at generation time rather than at runtime. Editing derived projections by hand is always wrong; editing the sources and regenerating is the only valid path.
+
+### Limitations
 
 **This is not an application architecture.** It does not prescribe service boundaries, data models, or UI patterns. It prescribes how agents coordinate whilst building those things.
 
 **Rule compliance is probabilistic.** Injecting a rule into a spawn prompt does not guarantee the agent will follow it. Models sometimes ignore injected instructions, particularly under context pressure. `Sys0` pre-commit validators and `Sys1` pre-gate screens catch many violations before commit, and `Sys2` review gates catch deeper defects whenever `decision-mode=off` or `Sys1` degrades, though continuous real-time enforcement inside every model step remains out of reach.
+
+**Guardrail escape hatches and prompt-enforced scopes remain.** While the framework separates roles and telemetry, some boundaries are still enforced by convention rather than OS/tool sandboxing. Escape-hatch tokens (`# io-boundary` in `testing.py`, `[docs-ok]` in `framework_docs_staleness.py`) and `git commit --no-verify` can be misused by an agent under pressure to get a commit green, and shallow test satisfaction ("reward hacking" within the rules) still requires `Sys2` semantic review to catch.
 
 **Personal agent settings and memories undermine framework authority.** Most agent runtimes load user-level configuration before project-level files. Claude Code reads `~/.claude/CLAUDE.md` and accumulated session memories before it reads the project's `CLAUDE.md` or `AGENTS.md`. Cursor reads user-scoped rules and settings before workspace rules. This means personal preferences, habits, and stale memories can silently override framework rules, standards, and workflows. The framework cannot enforce its operating model if the runtime has already loaded contradictory instructions at higher precedence.
 
@@ -323,36 +368,18 @@ Validators are activated in host repositories during project bootstrap (`bootstr
 
 ## Further Reading
 
-The framework's design principles are not novel; they adapt ideas from distributed systems, software engineering, and domain-driven design. The following references ground each principle in its source material.
+The framework's design claims are grounded in distributed systems, software engineering, and empirical LLM/agentic research. The mapping below pairs each core claim in this paper with its corroborating literature and noted caveats.
 
-**Specialisation and bounded responsibilities:**
-
-- Newman, S. (2021). *Building Microservices: Designing Fine-Grained Systems*, 2nd ed. O'Reilly. Chapters on modelling service boundaries around bounded contexts, and the trade-offs between cohesion and coupling in fine-grained systems.
-- Evans, E. (2003). *Domain-Driven Design: Tackling Complexity in the Heart of Software*. Addison-Wesley. The original treatment of bounded contexts: explicit boundaries within which a model applies, with well-defined interfaces between them.
-
-**Explicit orchestration over implicit choreography:**
-
-- Richardson, C. (2018). *Microservices Patterns: With Examples in Java*. Manning. Chapters 4-5 on saga orchestration vs choreography: when a central coordinator should manage workflow state and when event-driven coordination is preferable.
-- Helland, P. (2007). "Life beyond Distributed Transactions: an Apostate's Opinion." *CIDR 2007*. The case for managing state through explicit workflow and messaging rather than distributed transactions, and why uncertainty at a distance must be designed for rather than abstracted away.
-
-**Durable context and externalised state:**
-
-- Kleppmann, M. (2017). *Designing Data-Intensive Applications*. O'Reilly. Chapter 11 on stream processing, event sourcing, and deriving state from immutable logs. The principle that state should be reconstructable from a durable record rather than held only in memory.
-
-**Verification over assertion:**
-
-- Beck, K. (2002). *Test-Driven Development: By Example*. Addison-Wesley. The foundational TDD cycle (red, green, refactor) and the discipline of writing executable verification before implementation.
-- Fowler, M. (2007). "Mocks Aren't Stubs." martinfowler.com. The distinction between state verification (checking outcomes) and interaction verification (checking method calls), and why observable evidence is more trustworthy than reported behaviour.
-
-**Portability and tool-agnostic design:**
-
-- Fowler, M. and Lewis, J. (2014). "Microservices." martinfowler.com. The principle of smart endpoints and dumb pipes: keeping logic in the services (agents) rather than coupling it to the transport or runtime infrastructure.
-
-**Strategic principles and operating model:**
-
-- Sinharay, A. (2026). *New DevX Vision*. `context/docs/vision.md`. Establishes the three strategic principles (Elevate the Next Constraint, Everything as Code, Humans Above The Loop) and three shifts in perspective (Sequence Speed and Rigour, Work the Way Agents Work, Navigate Don't Arrive) that this framework implements. Covers the four-phase workflow, context hierarchy, risk-based oversight, and the autonomy horizon.
-- Sinharay, A. (2026). *Journey to New DevX*. `context/docs/journey.md`. The implementation companion to the Vision. Introduces the operating triangle (execution time, token cost, autonomy horizon), AgentOps as an operational discipline, the comprehension gap, the three maturity stages (DevX as Supervisor, Reviewer, Orchestrator), and context infrastructure. This framework implements those concepts as a portable directory structure.
-- Sinharay, A. (2026). *Roadmap: Planning the Journey to New DevX*. `context/docs/roadmap.md`. Adoption planning and measurement companion. Covers readiness assessment, present-forward vs future-back postures, stage benchmarks, the RACER operating loop for constraint elevation, and the metrics taxonomy (Focus, Speed, Predictability, Quality, Durability).
+| Framework Claim | Corroborating Work & Nuance |
+|---|---|
+| **Specialisation and bounded responsibilities** (*Agent Structure*, *Design Principles*) | **Newman (2021)**, *Building Microservices* (2nd ed., O'Reilly), and **Evans (2003)**, *Domain-Driven Design* (Addison-Wesley), establish bounded contexts and cohesion-vs-coupling trade-offs. Empirically, **Anthropic** (*Building Effective Agents*; *Claude Research* case study) confirms multi-agent specialisation beats single agents when tasks suffer from context pollution or benefit from parallel breadth (90.2% gain on breadth-first research at ~15× token cost vs. ~4× for single-agent loops), while cautioning that single agents with good tools outperform unnecessary multi-agent hierarchies on simpler tasks. |
+| **Explicit orchestration over implicit choreography** (*Orchestration Patterns*, *Workflows*) | **Richardson (2018)**, *Microservices Patterns* (Manning, ch. 4–5), and **Helland (2007)**, "Life beyond Distributed Transactions" (*CIDR*), argue for explicit saga orchestration over implicit choreography. **Cemri et al. (2025)**, "Why Do Multi-Agent LLM Systems Fail?" (UC Berkeley MAST taxonomy across 1,600+ traces), corroborate this in LLM systems: 41%–86% failure rates stem primarily from ambiguous specs, inter-agent misalignment, and missing verification/termination checks rather than base model capability alone. |
+| **Lean, curated context outperforms bloated windows** (*The Rules, Standards, and Skills Split*, *Design Principles*) | **Liu et al. (2023)**, "Lost in the Middle" (*TACL*), demonstrate U-shaped attention decay where instructions in the middle of long prompts are missed. **RULER**, **NoLiMa**, and Chroma's *Context Rot* benchmarks confirm reasoning and instruction adherence degrade well before advertised context limits. |
+| **Durable disk state over conversation memory** (*Recovery Design*, *Execution Model*) | **Kleppmann (2017)**, *Designing Data-Intensive Applications* (O'Reilly, ch. 11), establishes deriving state from durable, immutable logs rather than ephemeral memory. **Anthropic's** *Claude Research* architecture applies the same pattern, writing lead-agent plans to external memory to survive context limits. |
+| **Cascading verification (`Sys0` → `Sys1` → `Sys2`) cuts spend** (*Optimising Tokenomics*) | **Chen et al. (2023)**, *FrugalGPT* (Stanford), demonstrate up to 98% cost reduction via model cascades; **Ong et al. (2024)**, *RouteLLM* (LMSYS), achieve >2× cost reduction while retaining ~95% of frontier performance. |
+| **Verification over assertion and separated LLM judges** (*Preserving Intent*, *The Rules, Standards, and Skills Split*) | **Beck (2002)**, *Test-Driven Development: By Example* (Addison-Wesley), and **Fowler (2007)**, "Mocks Aren't Stubs" (martinfowler.com), establish executable state verification over reported behaviour. **Zheng et al. (2023)**, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena" (*NeurIPS*), show frontier judges reach >85% agreement with human experts, but document self-enhancement, verbosity, and position biases—motivating separated reviewer agents and structured Standards rubrics. |
+| **Portability and tool-agnostic design** (*Portability and Runtime Projections*) | **Fowler and Lewis (2014)**, "Microservices" (martinfowler.com), establish "smart endpoints and dumb pipes"—keeping domain logic in portable artefacts rather than coupling it to a single runtime. |
+| **Strategic principles and operating model** (*Optimising The New Iron Triangle*) | **Sinharay (2026)**, *New DevX Vision* (`context/docs/vision.md`), *Journey to New DevX* (`context/docs/journey.md`), and *Roadmap: Planning the Journey to New DevX* (`context/docs/roadmap.md`), define the three strategic principles (Elevate the Next Constraint, Everything as Code, Humans Above The Loop), the operating triangle, AgentOps, the RACER loop, and adoption metrics. |
 
 ---
 

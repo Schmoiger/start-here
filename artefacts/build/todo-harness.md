@@ -13,6 +13,10 @@
 [ ] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
 [ ] build#schema-migration workflow step assumes Supabase.
 [ ] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
+[ ] Block `git commit --no-verify` and `git push --no-verify`: add an explicit prohibition in `context/rules/bash-environment.md` and enforce it in `Sys1` `safety` / pre-command checks so agents cannot skip `Sys0` pre-commit validators.
+[ ] Audit `Sys0` validator escape hatches (`[docs-ok]` in `framework_docs_staleness.py`, `# io-boundary` in `testing.py`): surface or flag their use in `HANDOFF.md` / review gates so agents under context pressure cannot silently bypass intent checks.
+[ ] Enforce subagent file scope deterministically (`Sys0`): add a pre-commit / post-subagent check in `@orchestrator` (or `context/scripts/validators/`) that diffs modified paths against the workflow phase's declared `scope:` before committing, rather than relying solely on prompt-level compliance.
+[ ] Guard against shallow test satisfaction ("reward hacking"): add an explicit check in `context/skills/code-review.md` and `context/standards/testing.md` requiring reviewers to verify that implementations solve the general requirement rather than hardcoding or narrowly gaming test assertions.
 
 ## Done
 
