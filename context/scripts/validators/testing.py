@@ -47,6 +47,18 @@ def is_test_file(path: Path) -> bool:
     return any(marker in name for marker in [".test.", ".spec.", "_test."])
 
 
+def find_boundary_exemptions(content: str) -> list[tuple[int, str]]:
+    """Return `(line_no, line_text)` for non-comment lines carrying a boundary-mock marker."""
+    exemptions: list[tuple[int, str]] = []
+    for i, line in enumerate(content.splitlines(), 1):
+        line_strip = line.strip()
+        if line_strip.startswith(("#", "//")):
+            continue
+        if any(marker in line.lower() for marker in EXEMPT_MARKERS):
+            exemptions.append((i, line_strip))
+    return exemptions
+
+
 def check_forbidden_mocks(path: Path, content: str) -> list[tuple[int, str]]:
     """Flag interaction assertions on non-exempt lines in a test file."""
     violations: list[tuple[int, str]] = []
@@ -85,8 +97,8 @@ def check_forbidden_mocks(path: Path, content: str) -> list[tuple[int, str]]:
     return violations
 
 
-def validate_test_files(files: list[Path]) -> list[str]:
-    """Validate multiple test files."""
+def validate_test_files(files: list[Path], exemptions_out: list[str] | None = None) -> list[str]:
+    """Validate multiple test files and optionally collect boundary-exemption audit lines."""
     all_violations: list[str] = []
     for f in files:
         if not is_test_file(f):
@@ -99,6 +111,9 @@ def validate_test_files(files: list[Path]) -> list[str]:
 
         for line_no, msg in check_forbidden_mocks(f, content):
             all_violations.append(f"{f}:{line_no}\n  {msg}")
+        if exemptions_out is not None:
+            for line_no, text in find_boundary_exemptions(content):
+                exemptions_out.append(f"{f}:{line_no}: {text}")
 
     return all_violations
 
@@ -121,7 +136,15 @@ def main() -> int:
                 if not (set(p.parts) & IGNORED_DIRS):
                     files.append(p)
 
-    violations = validate_test_files(files)
+    exemptions: list[str] = []
+    violations = validate_test_files(files, exemptions_out=exemptions)
+
+    if exemptions:
+        print(
+            f"[AUDIT] {len(exemptions)} boundary-mock exemption(s) found — verify at review gate:"
+        )
+        for ex in exemptions:
+            print(f"  {ex}")
 
     if violations:
         print("❌ Testing invariant violations (context/rules/testing.md):", file=sys.stderr)

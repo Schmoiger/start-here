@@ -37,6 +37,7 @@ The following rules govern real-time agent execution choices or runtime protocol
 - **`verify_typst_formatting.py`**: Enforces Typst-friendly Markdown formatting (at least 2 blank lines after mermaid code fences, horizontal rule `---` before `##` section headings) and process-model hygiene — a non-table prose line inside a Process/Flow/Workflow/Sequence section carrying three or more inline numbered steps (e.g. the B-009 architecture Process Model) must be rendered as a Mermaid diagram (`doc-standards.md` §6.1); the violation message points the fixing agent at the `mermaid-authoring` skill (`context/skills/mermaid-authoring.md`).
 - **`framework_docs_staleness.py`**: Ensures architectural documentation (`agentic-framework-reference.md`, `agentic-framework.md`) is updated alongside changes to `context/`.
 - **`file_scope.py`**: Enforces subagent and workflow phase `file_scope` deterministically (`Sys0`) by diffing modified, staged, or explicit paths against declared globs, workflow phases, or `subtask-plan.yaml` entries before committing.
+- **`escape_hatch_audit.py`**: Audits `Sys0` validator escape hatches (`[docs-ok]` in git history and `# io-boundary` / `mock-allowed` / `boundary-mock` in test files) so they are surfaced in `HANDOFF.md` and review gates.
 
 ---
 

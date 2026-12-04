@@ -166,7 +166,7 @@ Validate each report against the workflow YAML `validation:` block — never at 
 Commit messages are according to the template `context/templates/commit-message-template.md`. Sub-agents should provide a commit message file file for you to commit on their behalf. Commit sequentially to avoid collisions: format → stage → commit → push one at a time, `Agent-Session` and `Co-Authored-By` trailers verified (mechanics: §3 Output Generation).
 
 #### Apply the Quality Gate
-`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates. While `{decision-mode}` is `system-one`, pre-screen `build.yaml` review gates via `review-gate` and `derive-spec.yaml` drift/confidence classification via `derive-drift` (`system-one-decisions.md § 2. Select Gate`).
+`gate: true` requires an explicit **APPROVED** verdict before proceeding; **CHANGES REQUIRED** returns to the verdict's phase — ## Quality Gates. Before any review gate, run `uv run python context/scripts/validators/escape_hatch_audit.py` and surface any `[docs-ok]` or `# io-boundary` hits in `artefacts/build/HANDOFF.md` so reviewers verify their justification. While `{decision-mode}` is `system-one`, pre-screen `build.yaml` review gates via `review-gate` and `derive-spec.yaml` drift/confidence classification via `derive-drift` (`system-one-decisions.md § 2. Select Gate`).
 
 #### Task Constraints
 
