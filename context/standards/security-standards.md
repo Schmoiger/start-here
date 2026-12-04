@@ -216,28 +216,7 @@ See [rules/secrets.md](../rules/secrets.md) for strict location matrices and con
 - Use environment variables as transport, not storage — the real source is the secret manager in production, or the gitignored local `.env` / `/secrets/` file on a workstation
 - Prefer identity-based auth (workload identity, OIDC) over shared secrets where the platform supports it
 - Short-lived credentials over long-lived ones: machines should borrow credentials briefly and return them
-
-### Loading Secrets Pattern
-
-```python
-# Python - JSON service account / credential file
-from pathlib import Path
-import json
-
-secrets_path = Path(__file__).parent.parent.parent / 'secrets' / 'supabase.json'
-with open(secrets_path) as f:
-    creds = json.load(f)
-
-# Python - workstation environment variable (loaded from gitignored .env via direnv or .env loader)
-import os
-
-api_key = os.environ['OPENROUTER_API_KEY']
-```
-
-```typescript
-// TypeScript - correct
-import secrets from '../../../secrets/firebase.json';
-```
+- **Loading pattern**: Read workstation keys from environment variables (seeded from gitignored `.env`) and service-account JSON credentials from `/secrets/<service>.json` relative to the repository root.
 
 ---
 
