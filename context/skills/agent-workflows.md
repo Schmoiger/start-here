@@ -38,7 +38,7 @@ When creating a PR, use `context/templates/pr-description-template.md`. Compute 
 git log main..HEAD --format='%b' | grep '^Agent-Session:'
 ```
 
-Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`. After `gh pr create` succeeds, prune `.tmp/{branch}/` with `bash context/scripts/cleanup_tmp.sh`.
+Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`. After `gh pr create` succeeds, update `### Models & Tokens` with any uncommitted/PR-creation runtime token delta via `uv run python context/scripts/pr_metrics.py --pr <number>`, then prune `.tmp/{branch}/` with `bash context/scripts/cleanup_tmp.sh`.
 
 ---
 

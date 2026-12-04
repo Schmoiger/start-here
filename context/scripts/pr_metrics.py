@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+# /// script
+# dependencies = []
+# ///
+"""Aggregate PR Agent Metrics (`### Models & Tokens`) including uncommitted runtime deltas.
+
+Reuses `context/scripts/prepare-commit-msg.py`'s runtime telemetry extractors
+and watermark state to roll up committed `Agent-Session:` trailers plus any
+tokens / Sys1 decisions spent after the final commit (e.g. during PR prep),
+and optionally updates an existing GitHub PR description via `gh pr edit`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import re
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_PREPARE_COMMIT_MSG_PATH = Path(__file__).resolve().parent / "prepare-commit-msg.py"
+
+
+def _load_prepare_commit_msg() -> Any:
+    """Dynamically load `prepare-commit-msg.py` (hyphenated filename)."""
+    spec = importlib.util.spec_from_file_location("prepare_commit_msg", _PREPARE_COMMIT_MSG_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {_PREPARE_COMMIT_MSG_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("prepare_commit_msg", mod)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def parse_token_count(raw: str) -> int:
+    """Convert formatted token counts (`723`, `8.2K`, `1.5M`) to integer token counts."""
+    cleaned = raw.strip()
+    if not cleaned:
+        return 0
+    upper = cleaned.upper()
+    multiplier = 1
+    if upper.endswith("K"):
+        multiplier = 1_000
+        upper = upper[:-1]
+    elif upper.endswith("M"):
+        multiplier = 1_000_000
+        upper = upper[:-1]
+    try:
+        return int(round(float(upper) * multiplier))
+    except ValueError:
+        return 0
+
+
+def format_token_count(count: int) -> str:
+    """Format integer token counts concisely (`723`, `8.2K`, `1.50M`)."""
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.2f}M"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}K"
+    return str(count)
+
+
+@dataclass
+class ModelMetricsRow:
+    """Aggregated commit + uncommitted metrics for one `(runtime, model)` pair."""
+
+    runtime: str
+    model: str
+    commits: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    decision_calls: int = 0
+    decision_usd: float = 0.0
+    includes_uncommitted: bool = False
+
+
+def aggregate_agent_sessions(
+    log_text: str,
+    uncommitted_delta: dict[str, Any] | None = None,
+) -> list[ModelMetricsRow]:
+    """Aggregate `Agent-Session:` trailer lines plus an optional uncommitted runtime delta."""
+    rows: dict[tuple[str, str], ModelMetricsRow] = {}
+
+    def _get_row(runtime: str, model: str) -> ModelMetricsRow:
+        key = (runtime, model)
+        if key not in rows:
+            rows[key] = ModelMetricsRow(runtime=runtime, model=model)
+        return rows[key]
+
+    for line in log_text.splitlines():
+        if not line.startswith("Agent-Session:"):
+            continue
+        tool_m = re.search(r"\btool=([a-z0-9-]+)", line)
+        model_m = re.search(r"\bmodel=([a-z0-9.-]+)", line)
+        runtime = tool_m.group(1) if tool_m else "unknown"
+        model = model_m.group(1) if model_m else "unknown"
+        row = _get_row(runtime, model)
+        row.commits += 1
+
+        tok_m = re.search(r"\btokens=([\d.]+[KkMm]?)/([\d.]+[KkMm]?)", line)
+        if tok_m:
+            row.tokens_in += parse_token_count(tok_m.group(1))
+            row.tokens_out += parse_token_count(tok_m.group(2))
+
+        dec_m = re.search(
+            r"\bdecisions=(\d+)(?:/[\d.]+[KkMm]?/[\d.]+[KkMm]?)?/\$(\d+(?:\.\d+)?)",
+            line,
+        )
+        if dec_m:
+            row.decision_calls += int(dec_m.group(1))
+            row.decision_usd += float(dec_m.group(2))
+
+    if uncommitted_delta:
+        u_in = int(uncommitted_delta.get("tokens_in") or 0)
+        u_out = int(uncommitted_delta.get("tokens_out") or 0)
+        u_calls = int(uncommitted_delta.get("decision_calls") or 0)
+        u_usd = float(uncommitted_delta.get("decision_usd") or 0.0)
+        if u_in > 0 or u_out > 0 or u_calls > 0:
+            u_runtime = str(uncommitted_delta.get("runtime") or "unknown")
+            u_model = str(uncommitted_delta.get("model") or "unknown")
+            row = _get_row(u_runtime, u_model)
+            row.tokens_in += u_in
+            row.tokens_out += u_out
+            row.decision_calls += u_calls
+            row.decision_usd += u_usd
+            row.includes_uncommitted = True
+
+    return sorted(rows.values(), key=lambda r: (r.runtime, r.model))
+
+
+def collect_uncommitted_delta(
+    repo_root: Path, declared_tool: str | None = None
+) -> dict[str, Any] | None:
+    """Read uncommitted runtime tokens and Sys1 decisions since the last commit watermark."""
+    pcm = _load_prepare_commit_msg()
+    repo_str = str(repo_root.resolve())
+    extractor = pcm.select_extractor(declared_tool, repo_str)
+    wm_path = pcm.get_watermark_path(repo_str, extractor.name)
+    watermark = pcm.read_watermark(wm_path)
+    result = extractor.extract_delta(repo_str, watermark)
+
+    tokens_in = 0
+    tokens_out = 0
+    model = None
+    if not result.error:
+        tokens_in = max(0, int(result.input_tokens or 0))
+        tokens_out = max(0, int(result.output_tokens or 0))
+        model = pcm.short_model(result.model) or result.model
+
+    dec_str, _ = pcm.extract_decision_delta(repo_str)
+    dec_calls = 0
+    dec_usd = 0.0
+    if dec_str:
+        dec_m = re.match(r"^(\d+)(?:/[\d.]+[KkMm]?/[\d.]+[KkMm]?)?/\$(\d+(?:\.\d+)?)", dec_str)
+        if dec_m:
+            dec_calls = int(dec_m.group(1))
+            dec_usd = float(dec_m.group(2))
+
+    if tokens_in == 0 and tokens_out == 0 and dec_calls == 0:
+        return None
+    return {
+        "runtime": extractor.name,
+        "model": model or "unknown",
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "decision_calls": dec_calls,
+        "decision_usd": dec_usd,
+    }
+
+
+def render_models_and_tokens_section(rows: Sequence[ModelMetricsRow]) -> str:
+    """Render the `### Models & Tokens` Markdown table matching `pr-description-template.md`."""
+    lines = [
+        "### Models & Tokens",
+        "",
+        "| Runtime | Model | Commits | Tokens (in) | Tokens (out) | Sys1 Decisions (calls / $USD) |",
+        "|---------|-------|---------|-------------|--------------|-------------------------------|",
+    ]
+    if not rows:
+        lines.append("| — | — | 0 | 0 | 0 | 0 / $0.000 |")
+        return "\n".join(lines)
+
+    for row in rows:
+        commit_label = (
+            f"{row.commits} (+uncommitted)" if row.includes_uncommitted else str(row.commits)
+        )
+        lines.append(
+            f"| `{row.runtime}` | `{row.model}` | {commit_label} | "
+            f"{format_token_count(row.tokens_in)} | {format_token_count(row.tokens_out)} | "
+            f"{row.decision_calls} / ${row.decision_usd:.3f} |"
+        )
+    return "\n".join(lines)
+
+
+def replace_models_and_tokens_section(pr_body: str, section_md: str) -> str:
+    """Replace `### Models & Tokens` in a PR body, or append under `## Agent Metrics`."""
+    pattern = re.compile(
+        r"### Models & Tokens\b.*?(?=\n#{2,3}\s|\Z)",
+        flags=re.DOTALL,
+    )
+    if pattern.search(pr_body):
+        return pattern.sub(section_md.rstrip(), pr_body, count=1)
+
+    metrics_hdr = re.search(r"^## Agent Metrics\b.*$", pr_body, flags=re.MULTILINE)
+    if metrics_hdr:
+        insert_at = metrics_hdr.end()
+        return pr_body[:insert_at] + "\n\n" + section_md.rstrip() + pr_body[insert_at:]
+    return pr_body.rstrip() + "\n\n## Agent Metrics\n\n" + section_md.rstrip() + "\n"
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entry point for generating or updating PR `### Models & Tokens` metrics."""
+    parser = argparse.ArgumentParser(
+        prog="pr-metrics",
+        description="Compute PR Models & Tokens rollup including uncommitted runtime token deltas.",
+    )
+    parser.add_argument(
+        "--base", default="origin/main", help="Base ref for git log (default: origin/main)."
+    )
+    parser.add_argument("--head", default="HEAD", help="Head ref for git log (default: HEAD).")
+    parser.add_argument(
+        "--tool", default=None, help="Optional runtime hint for extractor selection."
+    )
+    parser.add_argument(
+        "--pr", default=None, help="Optional PR number/URL to update via `gh pr edit`."
+    )
+    parser.add_argument(
+        "--skip-uncommitted",
+        action="store_true",
+        help="Skip live runtime delta extraction and use committed trailers only.",
+    )
+    args = parser.parse_args(argv)
+
+    proc = subprocess.run(
+        ["git", "--no-pager", "log", f"{args.base}..{args.head}", "--format=%B"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    uncommitted = (
+        None if args.skip_uncommitted else collect_uncommitted_delta(_REPO_ROOT, args.tool)
+    )
+    rows = aggregate_agent_sessions(proc.stdout, uncommitted_delta=uncommitted)
+    section_md = render_models_and_tokens_section(rows)
+
+    if not args.pr:
+        print(section_md)
+        return 0
+
+    view_proc = subprocess.run(
+        ["gh", "pr", "view", args.pr, "--json", "body", "-q", ".body"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    updated_body = replace_models_and_tokens_section(view_proc.stdout, section_md)
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as tmp:
+        tmp.write(updated_body)
+        tmp_path = Path(tmp.name)
+    try:
+        subprocess.run(
+            ["gh", "pr", "edit", args.pr, "--body-file", str(tmp_path)],
+            check=True,
+        )
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    print(f"✅ Updated PR {args.pr} Models & Tokens section.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
