@@ -49,6 +49,7 @@ def test_aggregate_agent_sessions_rolls_up_committed_and_uncommitted() -> None:
 
 def test_replace_models_and_tokens_section_updates_existing_table() -> None:
     original = (
+        "## Summary\n\nAdded `### Models & Tokens` to template.\n\n"
         "## Agent Metrics\n\n"
         "### Efficiency\n\n| M | T |\n|---|---|\n\n"
         "### Models & Tokens\n\n| old |\n|---|\n\n"
@@ -60,6 +61,7 @@ def test_replace_models_and_tokens_section_updates_existing_table() -> None:
     new_section = render_models_and_tokens_section(rows)
     updated = replace_models_and_tokens_section(original, new_section)
 
+    assert "Added `### Models & Tokens` to template." in updated
     assert "| old |" not in updated
     assert "| `antigravity` | `gemini-4-hydrogen` | 1 | 100.0K | 1.0K | 0 / $0.000 |" in updated
     assert "## Test Plan" in updated

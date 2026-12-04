@@ -201,8 +201,8 @@ def render_models_and_tokens_section(rows: Sequence[ModelMetricsRow]) -> str:
 def replace_models_and_tokens_section(pr_body: str, section_md: str) -> str:
     """Replace `### Models & Tokens` in a PR body, or append under `## Agent Metrics`."""
     pattern = re.compile(
-        r"### Models & Tokens\b.*?(?=\n#{2,3}\s|\Z)",
-        flags=re.DOTALL,
+        r"^### Models & Tokens\b.*?(?=\n#{2,3}\s|\Z)",
+        flags=re.DOTALL | re.MULTILINE,
     )
     if pattern.search(pr_body):
         return pattern.sub(section_md.rstrip(), pr_body, count=1)
