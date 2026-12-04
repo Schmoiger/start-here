@@ -38,6 +38,8 @@ When creating a PR, use `context/templates/pr-description-template.md`. Compute 
 git log main..HEAD --format='%b' | grep '^Agent-Session:'
 ```
 
+Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`.
+
 ---
 
 ## 3. Metrics Logging Schema
