@@ -1,6 +1,6 @@
 [x] Audit `context/standards/` for DRYness, code samples, and installation notes.
 [x] Clean up `context/standards/tech-standards.md`: remove Python/TS/Swift code samples (lines 403–444), embedded YAML stack blocks, environment setup commands, and implementation overlap (`Monitoring & Observability`, `Performance Considerations`).
-[ ] Clean up `context/standards/coding-standards.md`: remove ~16 TS/Python/JSON/Bash code blocks and keep only language-agnostic/reviewable rules.
+[x] Clean up `context/standards/coding-standards.md`: remove ~16 TS/Python/JSON/Bash code blocks and keep only language-agnostic/reviewable rules.
 [ ] Clean up `context/standards/testing-standards.md`: remove ~20 Python/TS/Bash/Markdown code blocks (defer commands/examples to `tdd-workflow.md` / `tech-standards.md`).
 [ ] Clean up `context/standards/build-standards.md`: remove ~9 Bash/JSON/TS/Python code blocks and `pip/poetry` installation note (line 232).
 [ ] Clean up `context/standards/workflow-standards.md` and `context/standards/security-standards.md`: remove embedded code/command blocks (lines 222–240 in `security-standards.md`, ~9 blocks in `workflow-standards.md`).

@@ -100,13 +100,44 @@ The System-One (`Sys1`) harness decision engine lives under `context/scripts/dec
 
 ## Preferred Repository Structure
 
-- `artefacts/` — System-wide outputs (`product/`, `architecture/`, `api/`, `design/`, `build/`, `test-results/`, `shared/`)
-- `backend/{service-name}/` — Backend services (`artefacts/`, `src/`, `tests/`)
-- `frontend/{app-name}/` — Web applications (`artefacts/`, `src/`)
-- `mobile/{app-name}/` — Mobile applications (`artefacts/`)
-- `packages/{package-name}/` — Shared packages (auth, design system, shared types)
-- `context/` — Shared harness context (`agents/`, `mcp/`, `rules/`, `standards/`, `templates/`, `workflows/`)
-- `workflows/{workflow-name}/` — CI/CD and data pipelines
+```
+{monorepo-root}/
+├── artefacts/                  # System-wide outputs (specs, contracts, shared)
+│   ├── product/                # Requirements, user stories
+│   ├── architecture/           # System architecture, design decisions
+│   ├── api/                    # OpenAPI specs, API contracts
+│   ├── design/                 # UI/UX designs, component specs
+│   ├── build/                  # Build artefacts, tasks, reviews
+│   ├── test-results/           # System-wide test results, dashboard
+│   └── shared/                 # Cross-service resources (handoffs, fixtures, mocks)
+├── backend/                    # Backend services
+│   ├── {service-name}/         # Example: API service (Python, FastAPI)
+│   │   ├── artefacts/          # Service-specific outputs (tasks, bugs, test-results)
+│   │   ├── src/
+│   │   └── tests/
+│   └── {service-name}/         # Example: Background worker (TypeScript)
+├── context/                    # Shared context (standards, rules, agents, MCP)
+│   ├── agents/                 # Agent definitions
+│   ├── mcp/                    # Model Context Protocol configs
+│   ├── rules/                  # Development rules
+│   ├── standards/              # Development standards
+│   └── templates/              # Document templates
+├── frontend/                   # Web applications
+│   ├── {app-name}/            # Example: Admin dashboard (Next.js)
+│   │   ├── artefacts/          # App-specific outputs
+│   │   └── src/
+│   └── {app-name}/             # Example: User interface (Vite + React)
+├── mobile/                     # Mobile applications
+│   └── {app-name}/             # Example: iOS Swift application
+│       └── artefacts/          # App-specific outputs
+├── packages/                   # Shared packages
+│   ├── {package-name}/        # Example: Authentication package
+│   ├── {package-name}/        # Example: Design system components
+│   └── {package-name}/        # Example: Shared TypeScript types
+└── workflows/                  # CI/CD and other workflows
+    ├── {workflow-name}/        # Example: Build workflows
+    └── {workflow-name}/        # Example: Data processing pipelines
+```
 
 ---
 
