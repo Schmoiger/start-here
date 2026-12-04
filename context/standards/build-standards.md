@@ -4,26 +4,15 @@
 
 ## Overview
 
-This document outlines the standards for preparing projects for CI/CD deployment within the monorepo. Our system uses a hybrid, template-based architecture powered by Google Cloud Build.
+This document outlines the standards for preparing projects for CI/CD deployment within the monorepo using a hybrid, template-based architecture powered by Google Cloud Build.
 
 ---
 
 ## Core Concepts
 
-### 1. Centralised Templates & Decentralised Manifests
-
-Our CI/CD system balances central control with developer autonomy:
-
-- **Centralised Build Templates**: All build, test, and deployment logic is defined in reusable templates located in `workflows/gcp-build/templates/`. This ensures consistency, security, and optimised resource usage.
-- **Decentralised Application Manifests**: Each application declares its deployment needs in a `scripts/build.yaml` file. This manifest points to a central template and provides the necessary parameters (substitutions).
-
-### 2. Dynamic Dispatcher
-
-A single `cloudbuild.yaml` at the root of the repository acts as a dynamic dispatcher. On every push, it identifies changed applications and triggers the appropriate build template using the parameters from the application's manifest. The dispatcher includes conflict detection to prevent resource conflicts between parallel builds (see `workflows/gcp-build/artefacts/requirements.md` for details).
-
-### 3. Pre-flight Validation (Fail Fast)
-
-Validation is a key part of the dispatcher pipeline. Before executing a template, the dispatcher MUST validate the application's manifest to ensure all required substitutions are present for the chosen template. This saves time and compute resources by failing fast.
+- **Centralised Build Templates**: Define build, test, and deployment logic in reusable templates under `workflows/gcp-build/templates/`.
+- **Decentralised Application Manifests**: Each application declares its deployment parameters (`template` and `substitutions`) in `scripts/build.yaml`.
+- **Dynamic Dispatcher**: Root `cloudbuild.yaml` detects changed applications on push, validates required substitutions (fail-fast), prevents parallel resource conflicts, and triggers the matching build template.
 
 ---
 
@@ -31,25 +20,19 @@ Validation is a key part of the dispatcher pipeline. Before executing a template
 
 ### Application Manifest (`scripts/build.yaml`)
 
-**Purpose**: Declares an application's deployment requirements by referencing a central template and providing parameters.
-
-**Technical Requirements**:
-
-- MUST be located in the application's `scripts/` directory.
-- MUST specify a `template` that corresponds to a file in `workflows/gcp-build/templates/`.
-- MUST provide all required `substitutions` for the chosen template.
+- MUST live in the application's `scripts/` directory.
+- MUST specify a `template` under `workflows/gcp-build/templates/` and provide all required `substitutions`.
 
 ### Deployment Region
 
-**Standard Region**: `europe-west2` (London)
-**LLM Models**: `europe-west1` (Belgium)
+- **Standard Region**: `europe-west2` (London)
+- **LLM Models**: `europe-west1` (Belgium)
 
 ### Secrets Manager Integration
 
-Secrets MUST be managed in GCP Secret Manager.
-
-- The Cloud Build service account requires the "Secret Manager Secret Accessor" role.
-- Templates access secrets securely at build time using the `secretEnv` property within the `cloudbuild.yaml` template. Secrets are never hardcoded.
+Secrets MUST be managed in GCP Secret Manager (never hardcoded):
+- The Cloud Build service account requires the `Secret Manager Secret Accessor` role.
+- Templates inject secrets at build time via `secretEnv`.
 
 ---
 
@@ -57,58 +40,27 @@ Secrets MUST be managed in GCP Secret Manager.
 
 ### Workload Identity
 
-All backend services MUST use **Workload Identity** for authentication. This eliminates the need for service account key files.
+All backend services MUST use **Workload Identity** for authentication — each Cloud Run service runs with a dedicated attached service account and receives credentials via the GCP metadata server without JSON key files.
 
-**How it works**:
-
-- Each Cloud Run service runs with an attached service account
-- The service automatically receives credentials via the GCP metadata server
-- No JSON key files to manage, rotate, or secure
-
-### Service Account Requirements
-
-Each backend service MUST have its own dedicated service account:
-
-
-| Service          | Service Account                                       |
-| ---------------- | ----------------------------------------------------- |
-| llm-orchestrator | `llm-orchestrator@PROJECT_ID.iam.gserviceaccount.com` |
-| chat-api         | `chat-api@PROJECT_ID.iam.gserviceaccount.com`         |
-| data-api         | `data-api@PROJECT_ID.iam.gserviceaccount.com`         |
-| pii-scrubber     | `pii-scrubber@PROJECT_ID.iam.gserviceaccount.com`     |
-
-
-**Rationale**:
-
-- Enables fine-grained access control (principle of least privilege)
-- Allows audit logging per service
-- Simplifies service-to-service authentication
+| Service | Service Account |
+| :--- | :--- |
+| `llm-orchestrator` | `llm-orchestrator@PROJECT_ID.iam.gserviceaccount.com` |
+| `chat-api` | `chat-api@PROJECT_ID.iam.gserviceaccount.com` |
+| `data-api` | `data-api@PROJECT_ID.iam.gserviceaccount.com` |
+| `pii-scrubber` | `pii-scrubber@PROJECT_ID.iam.gserviceaccount.com` |
 
 ### Ingress Settings
 
-Backend services MUST NOT be publicly accessible. Use the following ingress configuration:
+Backend services MUST NOT be publicly accessible (`--ingress internal-and-cloud-load-balancing`, `--no-allow-unauthenticated`).
 
-```bash
---ingress internal-and-cloud-load-balancing
---no-allow-unauthenticated
-```
-
-**Allowed traffic sources**:
-
-- Other Cloud Run services in the same project
-- Cloud Functions, App Engine, GKE in the same project
-- Cloud Load Balancers (for API gateway patterns)
-- **Firebase Hosting rewrites** (for frontend → backend routing)
-
-**Blocked traffic**:
-
-- Direct public internet access
+- **Allowed traffic**: Same-project Cloud Run / Cloud Functions / App Engine / GKE, Cloud Load Balancers, and **Firebase Hosting rewrites**.
+- **Blocked traffic**: Direct public internet access (`allUsers` IAM binding prohibited).
 
 ---
 
 ## Frontend-to-Backend Routing (Firebase Hosting Rewrites)
 
-Frontend applications deployed to Firebase Hosting access backend Cloud Run services through Firebase Hosting rewrites. This eliminates CORS issues and keeps backends secure.
+Frontend applications on Firebase Hosting reach backend Cloud Run services via Firebase Hosting rewrites, eliminating CORS and keeping backends internal-only.
 
 ### Architecture
 
@@ -128,169 +80,50 @@ flowchart TB
 ```
 
 
-### Configuration
+### Configuration & Checklist
 
-**Firebase Hosting (`firebase.json`)**:
+- **Backend**: Prefix all API routes with `/api` and configure `internal-and-cloud-load-balancing` ingress with no `allUsers` IAM binding.
+- **Firebase Hosting (`firebase.json`)**: Rewrite `/api/**` to the target Cloud Run `serviceId` and `region` (`europe-west2`), with a fallback `**` rewrite to `/index.html`.
+- **Frontend**: Use relative `/api` in production (and `http://localhost:<port>/api` in local development).
 
-```json
-{
-  "hosting": {
-    "rewrites": [
-      {
-        "source": "/api/**",
-        "run": {
-          "serviceId": "chat-api",
-          "region": "europe-west2"
-        }
-      },
-      { "source": "**", "destination": "/index.html" }
-    ]
-  }
-}
-```
-
-**Frontend API Client**:
-
-```typescript
-// Production: '/api' (relative path, Firebase routes to Cloud Run)
-// Development: 'http://localhost:8001/api' (direct backend connection)
-const API_URL = process.env.VITE_CHAT_API_URL || 'http://localhost:8001/api'
-```
-
-**Backend Route Prefix**:
-
-```python
-# All routes prefixed with /api for Firebase Hosting rewrite compatibility
-app.include_router(conversations_router, prefix="/api")
-```
-
-### Benefits
-
-
-| Aspect          | Direct Cloud Run               | Firebase Hosting Rewrite  |
-| --------------- | ------------------------------ | ------------------------- |
-| CORS            | Required (cross-origin)        | Not needed (same origin)  |
-| Backend ingress | Must allow public              | Internal only             |
-| IAM             | `allUsers` or token forwarding | Not needed                |
-| Security        | Exposed to internet            | Protected behind Firebase |
-
-
-### Implementation Checklist
-
-- Backend routes prefixed with `/api`
-- Firebase `firebase.json` includes Cloud Run rewrite
-- Frontend uses relative `/api` path in production
-- Cloud Run service uses `internal-and-cloud-load-balancing` ingress
-- No `allUsers` IAM binding on Cloud Run service
-
-### Related Documentation
-
-- Firebase Hosting + Cloud Run: [https://firebase.google.com/docs/hosting/cloud-run](https://firebase.google.com/docs/hosting/cloud-run)
-- Project-specific routing guides should be documented in service README.md files
+| Aspect | Direct Cloud Run | Firebase Hosting Rewrite |
+| :--- | :--- | :--- |
+| **CORS** | Required (cross-origin) | Not needed (same origin) |
+| **Backend ingress** | Must allow public | Internal only |
+| **IAM** | `allUsers` or token forwarding | Not needed |
+| **Security** | Exposed to internet | Protected behind Firebase |
 
 ### Service-to-Service Authentication
 
-For one service to call another (e.g., chat-api calling llm-orchestrator):
-
-1. **Grant invoker permission**:
-  ```bash
-   gcloud run services add-iam-policy-binding TARGET_SERVICE \
-     --region=europe-west2 \
-     --member="serviceAccount:CALLER_SERVICE_ACCOUNT" \
-     --role="roles/run.invoker"
-  ```
-2. **Calling service fetches identity token** (automatic via metadata server):
-  ```typescript
-   const tokenResponse = await fetch(
-     `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${targetUrl}`,
-     { headers: { 'Metadata-Flavor': 'Google' } }
-   );
-   const token = await tokenResponse.text();
-  ```
-3. **Include token in request**:
-  ```typescript
-   const response = await fetch(targetUrl, {
-     headers: { 'Authorization': `Bearer ${token}` }
-   });
-  ```
+1. Grant the caller service account `roles/run.invoker` on the target Cloud Run service (`europe-west2`).
+2. Fetch an OIDC identity token from the GCP metadata server with the target service URL as `audience` (see [tech-standards.md §Authentication Architecture](tech-standards.md#authentication-architecture)).
+3. Send the token in the `Authorization: Bearer <token>` header.
 
 ---
 
 ## Source-based Deployment
 
-Preferred for most deployments. This approach involves deploying the source code directly and letting the cloud provider (e.g., Google Cloud Run) handle the containerisation using buildpacks. This method is equally applicable to Python and TypeScript backend services.
+Preferred for most services: deploy source directly (`gcloud run deploy --source`) and let Cloud Run buildpacks containerise Python and TypeScript services without maintaining a `Dockerfile`.
 
-**Core Requirements**:
-
-- The application MUST have a valid language-specific project file that defines its dependencies:
-  - **Python**: `requirements.txt`, `pyproject.toml`, or `poetry.lock`
-  - **TypeScript/Node.js**: `package.json` (with associated `package-lock.json` or `yarn.lock`)
-- The `template` specified in the `scripts/build.yaml` manifest MUST support source-based deployments (e.g., a template that uses `gcloud run deploy --source`).
-
-**Buildpack Support**:
-
-- **Python Services**: Google Cloud automatically detects Python projects and installs dependencies using pip/poetry
-- **TypeScript Services**: Google Cloud automatically compiles TypeScript and installs Node.js dependencies
-
-**Rationale**:
-
-- Simplifies the development workflow by removing the need to write and maintain a `Dockerfile`.
-- Leverages Google Cloud's optimised buildpacks for both Python and TypeScript ecosystems.
-- Enables consistent deployment workflows across different backend technologies.
-
-### Production Startup Configuration
-
-Buildpacks require language-specific configuration to determine how to start the application in production:
-
-#### Python Services
-
-**File**: `Procfile` (in application root)
-
-```
-web: uvicorn main:app --host 0.0.0.0 --port $PORT
-```
-
-- The `$PORT` environment variable is automatically set by Cloud Run
-- Use `uvicorn` for FastAPI applications
-- The `Procfile` is REQUIRED for Python buildpacks to know how to start the service
-
-#### TypeScript/Node.js Services
-
-**File**: `package.json` (start script)
-
-```json
-{
-  "scripts": {
-    "start": "node dist/src/server.js"
-  }
-}
-```
-
-- Node.js buildpacks automatically use the `start` script from `package.json`
-- Ensure the `start` script runs the compiled JavaScript (not TypeScript)
-- No `Procfile` is needed for Node.js applications
+- **Dependency Manifests**: Python services MUST declare dependencies in `pyproject.toml` (with `uv.lock`); TypeScript/Node.js services MUST declare dependencies in `package.json` (with `yarn.lock`).
+- **Python Startup (`Procfile`)**: Declare a `web` process using `uvicorn` bound to `0.0.0.0` and `$PORT`.
+- **TypeScript/Node.js Startup (`package.json`)**: Provide a `start` script running the compiled JavaScript output (e.g. `node dist/src/server.js`).
 
 ### Local Development vs Production
 
-
-| Aspect           | Local Development (`scripts/start.sh`) | Production (Buildpack)  |
-| ---------------- | -------------------------------------- | ----------------------- |
-| **Purpose**      | Developer convenience                  | Cloud Run deployment    |
-| **Hot Reload**   | Yes (`--reload` flag)                  | No                      |
-| **Dependencies** | Uses `uv sync` / `yarn install`        | Buildpack handles       |
-| **Port**         | Fixed (e.g., 8003)                     | `$PORT` env variable    |
-| **Env Vars**     | Loaded from `.env`                     | Set in Cloud Run config |
-
+| Aspect | Local Development (`scripts/start.sh`) | Production (Buildpack) |
+| :--- | :--- | :--- |
+| **Purpose** | Developer convenience | Cloud Run deployment |
+| **Hot Reload** | Yes (`--reload` flag) | No |
+| **Dependencies** | Managed via `uv sync` / `yarn install` | Buildpack handles |
+| **Port** | Fixed (e.g. `8003`) | `$PORT` env variable |
+| **Env Vars** | Loaded from `.env` | Set in Cloud Run / Secret Manager |
 
 ---
 
 ## Container-based Deployment
 
-User for specialised components e.g. LLM model deployment. This approach involves deploying the source code into a Docker container and letting the container provider (e.g. Google Cloud Build) handle deployment.
-
-### Deployment Startup Script (`start.sh`)
-
-**Purpose**: Initialises and runs the application in the container.
+Used for specialised components (e.g. LLM model deployment) packaged in a Docker container via Cloud Build, with `start.sh` initialising and running the containerised service.
 
 ---
 
@@ -298,11 +131,7 @@ User for specialised components e.g. LLM model deployment. This approach involve
 
 ### Development Startup Script (`start.sh`)
 
-**Purpose**: Initializes and runs the application in a local development mode.
-
-**Technical Requirements**:
-
-- Should mimic the production environment as closely as possible.
-- Must handle environment variable loading from a local `.env` file.
-- Should provide clear startup status and accessibility information.
-- Must handle proper signal handling for a clean shutdown.
+- Mimic the production environment as closely as possible.
+- Load environment variables from a local `.env` file.
+- Emit clear startup status and accessibility information.
+- Handle termination signals cleanly for graceful shutdown.
