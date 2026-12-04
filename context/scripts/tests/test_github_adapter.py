@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from context.scripts.generators.adapters.core.models import CanonicalAgent
+from context.scripts.generators.adapters.core.models import CanonicalAgent, CanonicalRule
 from context.scripts.generators.adapters.github.generator import (
     generate_copilot_instructions,
     generate_prompts,
@@ -20,6 +20,29 @@ def test_generate_copilot_instructions(tmp_path: Path):
     assert "GitHub Copilot Instructions" in content
     assert "Auto-generated" in content
     assert "British English" in content
+
+
+def test_generate_copilot_instructions_includes_always_apply_rules(tmp_path: Path):
+    context = {
+        "rules": {
+            "always-on": CanonicalRule(
+                name="always-on",
+                alwaysApply=True,
+                body="# Always On\n\n- Must do X",
+            ),
+            "scoped-only": CanonicalRule(
+                name="scoped-only",
+                alwaysApply=False,
+                body="# Scoped Only\n\n- Only for some files",
+            ),
+        }
+    }
+    generate_copilot_instructions(context, tmp_path)
+
+    content = (tmp_path / ".github" / "copilot-instructions.md").read_text()
+    assert "## Always-Apply Rules" in content
+    assert "Must do X" in content
+    assert "Only for some files" not in content
 
 
 def test_generate_prompts(tmp_path: Path):

@@ -77,6 +77,7 @@ AGENTS.md
 # Programmatically generated agent projections
 .agents/skills/
 .claude/prompts/
+.claude/rules/
 .clinerules/
 .cline/skills/
 .github/instructions/

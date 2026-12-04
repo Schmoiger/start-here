@@ -56,6 +56,18 @@ def generate_copilot_instructions(
         "- Adhere to LESS Engineering Principles (Lean, Ethical, Scalable, Sustainable).\n"
     )
 
+    always_rules = [
+        rule for rule in context.get("rules", {}).values() if getattr(rule, "alwaysApply", False)
+    ]
+    if always_rules:
+        content += "\n## Always-Apply Rules\n"
+        for rule in always_rules:
+            body = (getattr(rule, "body", "") or "").strip()
+            if body:
+                content += f"\n{body}\n"
+            else:
+                content += f"\n- Follow `context/rules/{rule.name}.md`.\n"
+
     if not dry_run:
         copilot_instructions_path.parent.mkdir(parents=True, exist_ok=True)
         copilot_instructions_path.write_text(content)

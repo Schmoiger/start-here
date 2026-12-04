@@ -14,6 +14,12 @@ def generate_system_prompts(
 
     results: dict[Path, str] = {}
 
+    always_rules = [
+        f"{rule.name}.md"
+        for rule in context.get("rules", {}).values()
+        if getattr(rule, "alwaysApply", False)
+    ]
+
     for agent_name, agent in agents.items():
         prompt_path = prompts_dir / f"{agent_name}.txt"
 
@@ -30,9 +36,14 @@ def generate_system_prompts(
                 lines.append(f"- {std}")
             lines.append("")
 
-        if agent.rules:
+        combined_rules = list(agent.rules or [])
+        for always_rule in always_rules:
+            if always_rule not in combined_rules:
+                combined_rules.append(always_rule)
+
+        if combined_rules:
             lines.append("RULES:")
-            for rule in agent.rules:
+            for rule in combined_rules:
                 lines.append(f"- {rule}")
             lines.append("")
 

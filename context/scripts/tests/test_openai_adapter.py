@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from context.scripts.generators.adapters.core.models import CanonicalAgent
+from context.scripts.generators.adapters.core.models import CanonicalAgent, CanonicalRule
 from context.scripts.generators.adapters.openai.generator import (
     generate_runner_harness,
     generate_system_prompts,
@@ -33,6 +33,31 @@ def test_generate_system_prompts(tmp_path: Path):
     assert "- Standard 1" in content
     assert "RULES:" in content
     assert "- Rule 1" in content
+
+
+def test_generate_system_prompts_includes_always_apply_rules(tmp_path: Path):
+    context = {
+        "agents": {
+            "test-agent": CanonicalAgent(
+                name="test-agent",
+                description="Test description",
+                model="test-model",
+                standards=["Standard 1"],
+                rules=["bash-environment.md"],
+            )
+        },
+        "rules": {
+            "bash-environment": CanonicalRule(name="bash-environment", alwaysApply=True),
+            "workspace-conventions": CanonicalRule(name="workspace-conventions", alwaysApply=True),
+            "scoped-only": CanonicalRule(name="scoped-only", alwaysApply=False),
+        },
+    }
+    generate_system_prompts(context, tmp_path)
+
+    content = (tmp_path / ".openai" / "prompts" / "test-agent.txt").read_text()
+    assert content.count("- bash-environment.md") == 1
+    assert "- workspace-conventions.md" in content
+    assert "scoped-only.md" not in content
 
 
 def test_generate_tool_schemas(tmp_path: Path):

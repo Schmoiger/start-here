@@ -132,6 +132,14 @@ def generate_gemini_md(
         f"{model_mappings}\n"
     )
 
+    always_rules = [
+        rule for rule in context.get("rules", {}).values() if getattr(rule, "alwaysApply", False)
+    ]
+    if always_rules:
+        content += "\n## Always-Apply Rules\n"
+        for rule in always_rules:
+            content += f"- `@context/rules/{rule.name}.md`\n"
+
     if not dry_run:
         gemini_md_path.write_text(content)
 

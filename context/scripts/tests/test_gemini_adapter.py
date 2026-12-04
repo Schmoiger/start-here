@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from context.scripts.generators.adapters.core.loader import load_canonical_context
-from context.scripts.generators.adapters.core.models import CanonicalAgent
+from context.scripts.generators.adapters.core.models import CanonicalAgent, CanonicalRule
 from context.scripts.generators.adapters.gemini.generator import (
     generate_gemini_md,
     generate_skills,
@@ -78,6 +78,18 @@ class TestGeminiAdapter(unittest.TestCase):
         self.assertIn("@AGENTS.md", content)
         self.assertIn("replace_file_content", content)
 
+    def test_generate_gemini_md_includes_always_apply_rules(self):
+        self.context["rules"] = {
+            "always-on": CanonicalRule(name="always-on", alwaysApply=True, body="- X"),
+            "scoped-only": CanonicalRule(name="scoped-only", alwaysApply=False, body="- Y"),
+        }
+        generate_gemini_md(self.context, self.output_dir)
+
+        content = (self.output_dir / "GEMINI.md").read_text()
+        self.assertIn("## Always-Apply Rules", content)
+        self.assertIn("@context/rules/always-on.md", content)
+        self.assertNotIn("scoped-only.md", content)
+
     def test_models_yaml_should_map_google_tiers_to_cost_conscious_models_when_loaded(self):
         # Given the canonical context/models.yaml configuration
         repo_root = Path(__file__).resolve().parents[3]
@@ -133,10 +145,7 @@ class TestGeminiAdapter(unittest.TestCase):
             re.findall(r"^- `(\w+)` -> `([^`]+)`$", gemini_content, flags=re.MULTILINE)
         )
         self.assertEqual(
-            {
-                tier: projected_tiers.get(tier)
-                for tier in ("small", "medium", "large")
-            },
+            {tier: projected_tiers.get(tier) for tier in ("small", "medium", "large")},
             {
                 "small": "gemini-flash",
                 "medium": "gemini-hydrogen",
