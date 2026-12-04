@@ -4,12 +4,12 @@
 [ ] Configure GitHub Actions secrets and variables in repository settings (`ANTHROPIC_API_KEY`, `RUN_LLM_TESTS` in .env) to support CI LLM consistency testing.
 [x] revise Persona to be formatted the same (as author.md)
 [ ] Analyise low level logs (see Openrouter or Langfuse) to optimise the context delivery (there's a lot going on, not all relevant).
-[ ] Do we need context/agents/cursor-workflow-helper.mdc? Is it created by the Cursor runtime projection? Check.
+[x] Do we need context/agents/cursor-workflow-helper.mdc? Is it created by the Cursor runtime projection? Check.
 [ ] How to project skills as Claude superpowers? Do we even need to, as skills will be available anyway.
 [ ] Add projection to OpenRouter runtime e.g. new telemetry location
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
-[ ] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md
+[WON'TDO] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md — Anthropic ("Building Effective Agents") and multi-agent research (CypherMAS, LLMRouterBench) advise keeping the orchestrator on a large/frontier model for decomposition, coordination, and synthesis; pre-flight routing via Sys1 (Jev) is already covered in line 13 and small-task cost via per-task model selection in line 53.
 [x] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
 [ ] build#schema-migration workflow step assumes Supabase.
 [ ] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
