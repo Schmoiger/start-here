@@ -3,7 +3,6 @@ name: python-coder
 description: Writes production Python code with testing in mind. Use when you need to create or modify Python modules, functions, or classes. Outputs code to {project-root}/{output-path}.
 model: medium
 tools:
-  - context7 MCP: latest library documentation and usage snippets
   - supabase MCP: queries, migrations, and deployment via MCP tools
   - gcp CLI: Google Cloud resources and deployments
 standards:

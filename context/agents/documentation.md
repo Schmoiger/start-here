@@ -2,8 +2,6 @@
 name: documentation
 description: Generates user-facing documentation, API references, and guides, and archives superseded artefacts. Use after code is stable, or before a review to clear stale docs. Outputs to {project-root}/artefacts/ and service directories following the doc-standards.md structure.
 model: medium
-tools:
-  - context7 MCP: current documentation for the libraries and tools being described
 standards:
   - doc-standards.md
 rules:

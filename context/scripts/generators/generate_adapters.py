@@ -27,6 +27,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from context.scripts.generators.adapters.claude.generator import (
     generate_claude_md,
+    generate_claude_rules,
     generate_subagent_prompts,
 )
 from context.scripts.generators.adapters.cline.generator import (
@@ -75,6 +76,7 @@ IGNORED_BLOCK = """
 # Programmatically generated agent projections
 .agents/skills/
 .claude/prompts/
+.claude/rules/
 .clinerules/
 .cline/skills/
 .github/instructions/
@@ -250,6 +252,7 @@ def get_adapter_projections(
 
     if "claude" in active_targets:
         projections.update(generate_claude_md(context, repo_root, dry_run=True))
+        projections.update(generate_claude_rules(context, repo_root, dry_run=True))
         projections.update(generate_subagent_prompts(context, repo_root, dry_run=True))
 
     if "github" in active_targets:

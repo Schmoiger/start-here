@@ -53,6 +53,9 @@ def main() -> None:
 
     if BYPASS_MARKER in get_commit_message():
         print(f"✅ {BYPASS_MARKER} found in commit message — skipping framework docs check")
+        print(
+            f"[AUDIT] Escape hatch {BYPASS_MARKER} used — record justification in artefacts/build/HANDOFF.md"
+        )
         sys.exit(0)
 
     staged_set = set(staged)

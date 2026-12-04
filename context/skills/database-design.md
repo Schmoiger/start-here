@@ -1,7 +1,7 @@
 ---
 name: database-design
 description: Procedural guidance for designing a physical PostgreSQL schema from the architect's conceptual data model — naming, keys, timestamps, normalisation, indexes, and ER diagrams.
-globs: ["**/migrations/*.sql", "**/supabase/**", "**/database_service/**", "**/stores/**", "artefacts/database/**"]
+globs: ["**/migrations/*.sql", "**/migrations/*.py", "**/alembic/versions/**", "**/supabase/**", "**/database_service/**", "**/stores/**", "artefacts/database/**"]
 ---
 
 # Database Design Skill
@@ -53,7 +53,7 @@ Show the tables, keys, and relationship cardinality that a reader needs to under
 
 ## Validation
 
-Migrations are validated by a **schema assertion**, not by a dry run: query `information_schema.columns` or `pg_indexes` through `mcp__supabase__execute_sql` and assert the expected shape. Every migration also inserts its audit row into `schema_migrations` (`supabase-operations.md` §1).
+Migrations are validated by a **schema assertion**, not by a dry run: query `information_schema.columns` or `pg_indexes` (or the target engine's system catalogue) via the project's database tooling (e.g. `mcp__supabase__execute_sql` when using Supabase, or `psql` / Alembic / Prisma status) and assert the expected shape. Record applied migrations in the configured migration history table (e.g. `alembic_version`, `_prisma_migrations`, or `schema_migrations` per `supabase-operations.md` §1).
 
 Validate markdown outputs with:
 

@@ -245,9 +245,9 @@ The orchestrator consults this index when constructing a task prompt, references
   - `gates/review_gate.py` + `gates/review-gate-rubric.yaml` (`build.yaml` calibrated review pre-screening with `Sys0` `protected-paths`)
   - `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` (`derive-spec.yaml` drift-first ranking and confidence bands)
   - `gates/compliance.py` + `gates/compliance-rubric.yaml` (semantic workflow and pre-commit compliance screening)
-  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, PII/secret, and file-scope screening)
+  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, git hook bypass, PII/secret, and file-scope screening)
   - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), and `gates/__init__.py` caps `Sys1` input payloads at `MAX_SYS1_INPUT_TOKENS = 1000` (`max-input-tokens: 700` in rubrics). See `skills/system-one-decisions.md` for usage and fault-handling rules.
-- Validators (`validators/`): Pre-commit hooks mapping to canonical rules in `context/rules/*.md` (workspace conventions, tech writing, UI development, Supabase, testing, TypeScript environment, UI testing, secrets) plus repository integrity utilities (adapter drift, Typst formatting, framework docs staleness)
+- Validators (`validators/`): Pre-commit hooks mapping to canonical rules in `context/rules/*.md` (workspace conventions, tech writing, UI development, Supabase, testing, TypeScript environment, UI testing, secrets) plus repository integrity utilities (adapter drift, Typst formatting, framework docs staleness, file scope, escape-hatch audit)
 - Generators (`generators/`): Auto-generate CLAUDE.md/AGENTS.md from agent definitions and workflows
 - Tests (`tests/`): Test suite for validators, decision gates, runtime adapters, and telemetry extractors
 - **On Add / Edit / Delete**: For standalone scripts, declare dependencies via PEP 723 inline metadata (`# /// script`). Add accompanying tests in `context/scripts/tests/`. See [Implementing Changes](#implementing-changes).

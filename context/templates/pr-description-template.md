@@ -34,6 +34,12 @@
 | With human input | <n> | <pct> |
 | Human-directed | <n> | <pct> |
 
+### Models & Tokens
+
+| Runtime | Model | Commits | Tokens (in) | Tokens (out) | Sys1 Decisions (calls / $USD) |
+|---------|-------|---------|-------------|--------------|-------------------------------|
+| <tool> | <model> | <count> | <total> | <total> | <calls> / $<usd> |
+
 ## Test Plan
 
 - [ ] <verification step>

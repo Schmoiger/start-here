@@ -1,25 +1,37 @@
-[ ] Check standards are DRY, do not include code samples, even no installation notes (tech-standards needs work)
-[ ] Investigate Comprehensive Pre-Commit Validators: Upgrade british_english.py beyond a hardcoded list to comprehensive dictionary-based checks (e.g. pyspelling/Hunspell) and add pre-commit enforcement against forbidden toolchains.
+[ ] Upgrade `tech_writing.py` British English checks beyond a hardcoded list to dictionary-based checks (e.g. `pyspelling`/Hunspell) and wire toolchain/`tech_writing.py` checks into `context/scripts/hooks/pre-commit`.
 [ ] Replace per-repo context in existing repositories (e.g. bollinger) with the canonical standards subrepo (`git subrepo clone git@github.com:Schmoiger/start-here.git context -b standards`).
 [ ] Configure GitHub Actions secrets and variables in repository settings (`ANTHROPIC_API_KEY`, `RUN_LLM_TESTS` in .env) to support CI LLM consistency testing.
-[ ] revise Persona to be formatted the same (as author.md)
 [ ] Analyise low level logs (see Openrouter or Langfuse) to optimise the context delivery (there's a lot going on, not all relevant).
-[ ] Do we need context/agents/cursor-workflow-helper.mdc? Is it created by the Cursor runtime projection? Check.
 [ ] How to project skills as Claude superpowers? Do we even need to, as skills will be available anyway.
 [ ] Add projection to OpenRouter runtime e.g. new telemetry location
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
-[ ] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md
-[ ] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
-[ ] build#schema-migration workflow step assumes Supabase.
-[ ] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
-[ ] Block `git commit --no-verify` and `git push --no-verify`: add an explicit prohibition in `context/rules/bash-environment.md` and enforce it in `Sys1` `safety` / pre-command checks so agents cannot skip `Sys0` pre-commit validators.
-[ ] Audit `Sys0` validator escape hatches (`[docs-ok]` in `framework_docs_staleness.py`, `# io-boundary` in `testing.py`): surface or flag their use in `HANDOFF.md` / review gates so agents under context pressure cannot silently bypass intent checks.
-[ ] Enforce subagent file scope deterministically (`Sys0`): add a pre-commit / post-subagent check in `@orchestrator` (or `context/scripts/validators/`) that diffs modified paths against the workflow phase's declared `scope:` before committing, rather than relying solely on prompt-level compliance.
-[ ] Guard against shallow test satisfaction ("reward hacking"): add an explicit check in `context/skills/code-review.md` and `context/standards/testing.md` requiring reviewers to verify that implementations solve the general requirement rather than hardcoding or narrowly gaming test assertions.
 
 ## Done
 
+[x] Add `context/scripts/README.md` providing an inventory of all scripts and what they do across all subfolders (`validators/`, `generators/`, `decisions/`, `hooks/`, `code-specs/`, `setup/`, `tests/`, and root scripts).
+
+[x] Add `context/scripts/archive_build_artefacts.sh` (pre-PR) to move `HANDOFF.md`, `tasks-{branch-slug}.md`, and `*-review.md` into `artefacts/build/archive/` (emitting `[WARN]` and exiting `0` if any are missing so orchestrators spot missing subagent deliverables), and wire into `agent-workflows.md` §2 Pull Requests.
+
+[x] Capture PR-creation and uncommitted runtime token deltas in PR Agent Metrics: reuse `prepare-commit-msg.py`'s runtime telemetry extractor in a post-`gh pr create` step (`gh pr edit`) so `### Models & Tokens` includes tokens spent after the final commit (and any asynchronously flushed runtime rows).
+
+[x] Audit `context/standards/` for DRYness, code samples, and installation notes.
+[x] Clean up `context/standards/tech-standards.md`: remove Python/TS/Swift code samples (lines 403–444), embedded YAML stack blocks, environment setup commands, and implementation overlap (`Monitoring & Observability`, `Performance Considerations`).
+[x] Clean up `context/standards/coding-standards.md`: remove ~16 TS/Python/JSON/Bash code blocks and keep only language-agnostic/reviewable rules.
+[x] Clean up `context/standards/testing-standards.md`: remove ~20 Python/TS/Bash/Markdown code blocks (defer commands/examples to `tdd-workflow.md` / `tech-standards.md`).
+[x] Clean up `context/standards/build-standards.md`: remove ~9 Bash/JSON/TS/Python code blocks and `pip/poetry` installation note (line 232).
+[x] Clean up `context/standards/workflow-standards.md` and `context/standards/security-standards.md`: remove embedded code/command blocks (lines 222–240 in `security-standards.md`, ~9 blocks in `workflow-standards.md`).
+[x] Enforce forbidden toolchains via validators (`typescript_environment.py`, `ui_testing.py`).
+[x] revise Persona to be formatted the same (as author.md)
+[x] Do we need context/agents/cursor-workflow-helper.mdc? Is it created by the Cursor runtime projection? Check.
+[WON'TDO] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md — Anthropic ("Building Effective Agents") and multi-agent research (CypherMAS, LLMRouterBench) advise keeping the orchestrator on a large/frontier model for decomposition, coordination, and synthesis; pre-flight routing via Sys1 (Jev) is already covered in line 13 and small-task cost via per-task model selection in line 53.
+[x] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
+[x] build#schema-migration workflow step assumes Supabase.
+[x] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
+[x] Block `git commit --no-verify` and `git push --no-verify`: add an explicit prohibition in `context/rules/bash-environment.md` and enforce it in `Sys1` `safety` / pre-command checks so agents cannot skip `Sys0` pre-commit validators.
+[x] Audit `Sys0` validator escape hatches (`[docs-ok]` in `framework_docs_staleness.py`, `# io-boundary` in `testing.py`): surface or flag their use in `HANDOFF.md` / review gates so agents under context pressure cannot silently bypass intent checks.
+[x] Enforce subagent file scope deterministically (`Sys0`): add a pre-commit / post-subagent check in `@orchestrator` (or `context/scripts/validators/`) that diffs modified paths against the workflow phase's declared `scope:` before committing, rather than relying solely on prompt-level compliance.
+[x] Guard against shallow test satisfaction ("reward hacking"): add an explicit check in `context/skills/code-review.md` and `context/standards/testing.md` requiring reviewers to verify that implementations solve the general requirement rather than hardcoding or narrowly gaming test assertions.
 [x] Review folder structure in bollinger project and figure out which best practice to standardise in start-here project. For example: whether to use /build folder or /handoff.
 [x] Review agents for DRY compliance. For example: @python-coder has assumptions on tech (Pytest) embedded whereas it should look at tech-standards.md
 [x] Create agent that specifically looks at the effectiveness of other agents, i.e. efficient tokenomics.

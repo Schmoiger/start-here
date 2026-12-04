@@ -27,6 +27,7 @@ globs: ["**/*.py", "**/*.ts", "**/*.tsx"]
 5. **Show the fix** — include a code snippet when a concrete fix exists.
 6. **Acknowledge good patterns** — a manufactured finding is a defect in the review.
 7. **Focus on substance, not style** — ignore what the linters already enforce (`tech-lead.md` §Task Constraints); do not nitpick formatting.
+8. **Verify general requirement satisfaction** — confirm the implementation solves the stated requirement generally rather than gaming specific test assertions or hardcoding test-case outputs.
 
 ---
 
@@ -37,6 +38,7 @@ globs: ["**/*.py", "**/*.ts", "**/*.tsx"]
 - Race conditions and ordering assumptions
 - Resource leaks (connections, cursors, subscriptions)
 - Incidental security issues in the changed code (e.g. an obvious SQL injection in a query) — these are bugs caught in passing
+- Shallow test satisfaction ("reward hacking") — implementations that hardcode expected test inputs/outputs, special-case test fixtures, or weaken/relax assertions instead of solving the general requirement
 
 ---
 

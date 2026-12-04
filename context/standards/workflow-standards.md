@@ -17,12 +17,7 @@ Create and switch to a new feature branch following the branch naming convention
 - `feature/feature-name` for new features
 - `bugfix/bugref-name` for bug fixes
 
-**Commands:**
-
-```bash
-git checkout -b feature/feature-name
-git push -u origin feature/feature-name
-```
+Create the branch locally (`git checkout -b feature/feature-name`) and set upstream tracking on push.
 
 ---
 
@@ -205,13 +200,7 @@ System-One (`Sys1`) decision tokens, spend, and reliability are recorded alongsi
 
 **What the numbers mean**: input tokens are everything sent to the model (prompt, context, tool results); output tokens are everything generated (responses, tool calls, code). Input is typically much larger because agents read heavily to produce concise output.
 
-**Commit message format**: agents author their role and task context, the orchestrator adds runtime orchestration fields, and the `prepare-commit-msg` hook injects runtime-verified `tool=`, `model=`, `tokens=`, and optional `decisions=`:
-
-```
-Agent-Session: tool=claude-code model=opus agents=python-coder duration=32m dispatch=orchestrator interactions=0 approvals=2 tokens=245.3K/18.7K decisions=14/5.6K/840/$0.004
-               ^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^ ^^^^^^^^^^^^^^^^^^^
-               hook-verified runtime     agent + orchestrator metadata                                                     injected by hook   optional Sys1 rollup
-```
+**Commit message format**: agents author their role and task context, the orchestrator adds runtime orchestration fields (`duration=`, `dispatch=`, `interactions=`, `approvals=`), and the `prepare-commit-msg` hook injects runtime-verified `tool=`, `model=`, `tokens=`, and optional `decisions=` onto the `Agent-Session:` trailer (see `context/templates/commit-message-template.md`).
 
 **Interaction tracking**: `interactions` and `approvals` measure the total human cost for the task — the orchestrator sums its own human touchpoints plus the subagent's. See `context/templates/commit-message-template.md` for the full counting rule and `context/templates/pr-description-template.md` for PR-level autonomy metrics.
 
@@ -233,21 +222,7 @@ When @ui-tester completes, orchestrator SHALL verify deliverables before accepti
 - ❌ Only API testing → Use @functional-tester instead
 - ❌ No browser interactions documented → Insufficient evidence
 
-**Example Valid Test Log:**
-```
-1. Opened browser to http://localhost:3000
-2. Clicked search input
-3. Typed "AAPL"
-4. Screenshot: search-results.png showing dropdown
-5. Clicked first result
-6. Screenshot: chart-loaded.png showing Bollinger Bands
-```
-
-**Example Invalid Test Log:**
-```
-1. curl http://localhost:8001/data/search?q=AAPL → 200 OK
-2. All APIs responding correctly
-```
+A valid test log records browser navigation, DOM interactions (clicks, typing), and named screenshot paths per step; an API-only log (e.g. HTTP status checks without browser interaction) is rejected.
 
 ---
 
@@ -268,25 +243,11 @@ Before deploying to production, purge temporary archives to keep repository lean
 - Latest test results - `unit/`, `integration/`, `e2e/`, `security/` current runs
 - Evidence for current release - Screenshots and logs for latest passing tests
 
-**Cleanup script:**
-```bash
-# Remove archived test results
-rm -rf artefacts/test-results/archive/
-
-# Remove old screenshots (keep latest 3 runs)
-find artefacts/test-results/e2e/screenshots -type d -mtime +3 -exec rm -rf {} +
-
-# Remove large generated files
-find . -name "*.coverage" -o -name "*.prof" -o -name "core.*" | xargs rm -f
-```
+**Cleanup procedure:**
+- Delete `artefacts/test-results/archive/`, old screenshot directories beyond the latest 3 runs in `artefacts/test-results/e2e/screenshots/`, and large generated artefacts (`*.coverage`, `*.prof`, `core.*`).
+- Stage `artefacts/test-results/` and commit with `chore: purge test archives before deployment`.
 
 **Rationale:** Archives are for development visibility during iteration. Production deployments reference specific commits; test results are preserved in CI/CD logs. Keeping archives in git bloats repository size without adding value post-deployment.
-
-**Commit archive cleanup:**
-```bash
-git add artefacts/test-results/
-git commit -m "chore: purge test archives before deployment"
-```
 
 ---
 
@@ -343,33 +304,8 @@ Present options and let user choose based on priorities:
 
 ### Examples
 
-**Example 1: Code Review**
-```
-Current: Single reviewer, 30 min, 150k tokens
-
-Option A (2 tracks):
-- Backend + Frontend parallel
-- 20 min (33% faster)
-- 165k tokens (+10%)
-- Trade-off: Need to merge findings
-
-Option B (3 tracks):
-- Backend, Frontend, Integration all parallel
-- 12 min (60% faster)
-- 180k tokens (+20%)
-- Trade-off: Higher coordination, merge conflicts
-```
-
-**Example 2: TDD Implementation**
-```
-Current: Frontend then Backend, 40 min, 200k tokens
-
-Option A (parallel):
-- Frontend + Backend simultaneously
-- 22 min (45% faster)
-- 220k tokens (+10%)
-- Trade-off: API contract must be agreed first
-```
+- **Code Review**: Single reviewer (30 min, 150k tokens) vs 2 parallel tracks (Backend + Frontend: 20 min / 33% faster, 165k tokens / +10%, merge findings) vs 3 parallel tracks (Backend, Frontend, Integration: 12 min / 60% faster, 180k tokens / +20%, higher coordination).
+- **TDD Implementation**: Sequential Frontend then Backend (40 min, 200k tokens) vs parallel Frontend + Backend (22 min / 45% faster, 220k tokens / +10%, requires agreed API contract first).
 
 ### When NOT to Parallelise
 

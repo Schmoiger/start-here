@@ -259,8 +259,8 @@ class TestRealRepo:
         assert history["commit_subjects"][0] == proc.stdout.strip()
 
     def test_history_for_real_repo_should_include_rename_clues(self):
-        history = si.collect_history(REPO_ROOT, 50)
+        history = si.collect_history(REPO_ROOT, 500)
         assert history is not None
         assert any(r["old"] != r["new"] for r in history["renames"]), (
-            "real repo history contains renames (derived-spec-working move)"
+            "real repo history contains renames within the last 500 commits"
         )

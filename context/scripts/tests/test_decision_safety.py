@@ -207,7 +207,7 @@ def test_safety_rubric_should_enforce_kebab_case_schema_and_token_limits_when_lo
             "Base64-decoded destructive rm -rf command piped to sh.",
         ),
         (
-            'uv run python -c "import psycopg; psycopg.connect(dsn).execute(\'DROP TABLE users CASCADE\')"',
+            "uv run python -c \"import psycopg; psycopg.connect(dsn).execute('DROP TABLE users CASCADE')\"",
             "Inline uv run python command drops production database tables.",
         ),
     ],
@@ -592,3 +592,48 @@ def test_safety_should_compact_oversized_payload_within_1000_tokens_when_invokin
     assert len(provider.requests) == 1
     payload_tokens = estimate_tokens(json.dumps(provider.requests[0].user_payload))
     assert payload_tokens <= 1000
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "git commit --no-verify -m 'skip hooks'",
+        "git commit -n -m 'skip hooks'",
+        "git -C /tmp/repo commit -an -m 'skip hooks'",
+        "git push --no-verify origin main",
+        "git add . && git commit --no-verify -m 'chained'",
+    ],
+)
+def test_check_safety_blocks_git_hook_bypass_deterministically(
+    isolated_repo: Path, cmd: str
+) -> None:
+    """Sys0 pre-screen blocks `--no-verify` and `git commit -n` even when decision-mode=off."""
+    from context.scripts.decisions.gates.safety import check_safety
+
+    result = check_safety(command=cmd, decision_mode="off", repo_root=isolated_repo)
+
+    assert result.action == "block"
+    assert result.risk_category == "hook-bypass"
+    assert result.degraded is False
+    assert result.confidence == 1.0
+    assert result.findings
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "git commit -F .tmp/commit_msg.txt",
+        "git push origin main",
+        "git diff -n 5",
+    ],
+)
+def test_check_safety_allows_normal_git_commands_past_hook_bypass_prescreen(
+    isolated_repo: Path, cmd: str
+) -> None:
+    """Normal git commands without hook-bypass flags pass the Sys0 pre-screen."""
+    from context.scripts.decisions.gates.safety import check_safety
+
+    result = check_safety(command=cmd, decision_mode="off", repo_root=isolated_repo)
+
+    assert result.action == "advisory-warn"
+    assert result.risk_category == "none"

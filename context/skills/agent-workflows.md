@@ -25,18 +25,20 @@ When committing on behalf of an agent (or yourself), verify the message:
    ```
    *Note: `tool=`, `model=`, and `tokens=` are written by the `prepare-commit-msg` hook from runtime session telemetry — never include them manually. The `commit-msg` validator rejects `model=`/`tool=` values the runtime session contradicts or cannot corroborate.*
 3. **Format**: Format source files (ruff/biome) before staging.
-4. **Commit**: Write the message to a temporary file (e.g., `.tmp/msg.txt`) and run `git add {files} && git commit -F .tmp/msg.txt`. Do NOT use `git commit -m "$(...)"`.
+4. **Commit**: Write the message to a branch-scoped temporary file (e.g., `.tmp/{branch}/msg.txt`) and run `git add {files} && git commit -F .tmp/{branch}/msg.txt`. Do NOT use `git commit -m "$(...)"`.
 5. **Push**: `git push` immediately to publish the commit.
 
 ---
 
 ## 2. Pull Requests
 
-When creating a PR, use `context/templates/pr-description-template.md`. Compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
+Before creating a PR, archive completed branch build artefacts with `bash context/scripts/archive_build_artefacts.sh` (commit any `git mv` archive moves, noting any `[WARN]` missing artefacts). Then use `context/templates/pr-description-template.md` and compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
 
 ```bash
 git log main..HEAD --format='%b' | grep '^Agent-Session:'
 ```
+
+Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`. After `gh pr create` succeeds, update `### Models & Tokens` with any uncommitted/PR-creation runtime token delta via `uv run python context/scripts/pr_metrics.py --pr <number>`, then prune `.tmp/{branch}/` with `bash context/scripts/cleanup_tmp.sh`.
 
 ---
 
@@ -59,4 +61,4 @@ Agents shall request commits at **natural checkpoints**, not only at task comple
 | Refactor complete (BLUE) | `refactor(bronze): extract validation helpers` |
 | File group complete | `feat(bronze): add all ohlcv router endpoints` |
 
-At each checkpoint, write your message to `.tmp/{task-id}_commit_msg.txt` and return the file paths if operating as a subagent. If operating directly, follow the commit procedure in Section 1.
+At each checkpoint, write your message to `.tmp/{branch}/{task-id}_commit_msg.txt` and return the file paths if operating as a subagent. If operating directly, follow the commit procedure in Section 1.
