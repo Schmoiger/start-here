@@ -2,7 +2,7 @@
 [ ] Investigate Comprehensive Pre-Commit Validators: Upgrade british_english.py beyond a hardcoded list to comprehensive dictionary-based checks (e.g. pyspelling/Hunspell) and add pre-commit enforcement against forbidden toolchains.
 [ ] Replace per-repo context in existing repositories (e.g. bollinger) with the canonical standards subrepo (`git subrepo clone git@github.com:Schmoiger/start-here.git context -b standards`).
 [ ] Configure GitHub Actions secrets and variables in repository settings (`ANTHROPIC_API_KEY`, `RUN_LLM_TESTS` in .env) to support CI LLM consistency testing.
-[ ] revise Persona to be formatted the same (as author.md)
+[x] revise Persona to be formatted the same (as author.md)
 [ ] Analyise low level logs (see Openrouter or Langfuse) to optimise the context delivery (there's a lot going on, not all relevant).
 [ ] Do we need context/agents/cursor-workflow-helper.mdc? Is it created by the Cursor runtime projection? Check.
 [ ] How to project skills as Claude superpowers? Do we even need to, as skills will be available anyway.
@@ -10,7 +10,7 @@
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
 [ ] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md
-[ ] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
+[x] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
 [ ] build#schema-migration workflow step assumes Supabase.
 [ ] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
 [ ] Block `git commit --no-verify` and `git push --no-verify`: add an explicit prohibition in `context/rules/bash-environment.md` and enforce it in `Sys1` `safety` / pre-command checks so agents cannot skip `Sys0` pre-commit validators.
