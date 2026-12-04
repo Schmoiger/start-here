@@ -1,12 +1,12 @@
 # Hive Mind: Framework Reference
 
 **Document Status**: Draft  
-**Version**: 0.7.0  
-**Last Updated**: 2 December 2026  
-**Word Count**: ~9,900 words  
-**Reading Time**: ~41 minutes
+**Version**: 0.8.0  
+**Last Updated**: 4 December 2026  
+**Word Count**: ~13,700 words  
+**Reading Time**: ~57 minutes
 
-**Companion**: *Hive Mind: Designing an Orchestration Framework for Multi-Agent Software Delivery* (`context/docs/agentic-framework.md`)
+**Companion**: *Hive Mind: Designing a Harness for the Agentic Software Development Lifecycle* (`context/docs/agentic-framework.md`)
 
 ---
 
@@ -31,6 +31,8 @@
    - [Full-test (`full-test.yaml`)](#full-test-full-testyaml)
    - [Content (`content.yaml`)](#content-contentyaml)
    - [Continuous improvement (`continuous-improvement.yaml`)](#continuous-improvement-continuous-improvementyaml)
+   - [Small-task (`small-task.yaml`)](#small-task-small-taskyaml)
+   - [Derive Spec (`derive-spec.yaml`)](#derive-spec-derive-specyaml)
 10. [Orchestration Patterns](#orchestration-patterns)
 11. [Templates](#templates)
 12. [Scripts and Automation](#scripts-and-automation)
@@ -177,11 +179,11 @@ The separation is enforced by **verification mechanism** and **runtime projectio
 
 **Rules** are deterministic invariants. Binary: followed or not. Verified at **zero token cost** by code (pre-commit hooks, linters, AST parsers). *If it requires an LLM to verify, it is not a rule.*
 
-- `alwaysApply: true`: injected into every spawn. Must be aggressively succinct. Currently ~1,300 tokens total — less than 1% of a 128k–200k context window, under 0.1% on 1M+ models. Only the most critical global invariants belong here.
+- `alwaysApply: true`: injected into every spawn. Must be aggressively succinct. Currently ~2,600 tokens total — roughly 1.3%–2% of a 128k–200k context window, under 0.3% on 1M+ models. Only the most critical global invariants belong here.
 - `alwaysApply: false`: injected JIT by glob match. Still succinct; domain-specific.
 - **Content**: pure constraints. No tutorials, no explanations.
 
-**Skills** are procedural runbooks. "How to accomplish X." Verified by **LLM-as-a-judge**: an agent executes the skill; a reviewer agent checks the outcome. Injected JIT when an agent matches globs or needs to navigate a specific complex boundary. **Content**: step-by-step instructions, tool commands, code snippets.
+**Skills** are procedural runbooks. "How to accomplish X." Verified by **LLM-as-a-judge**: one agent executes the skill, and a separate reviewer agent checks the outcome. Because LLM judges exhibit known biases (self-enhancement, verbosity, and position biases), execution and verification are separated across distinct specialist agents rather than letting an agent grade its own work. Injected JIT when an agent matches globs or needs to navigate a specific complex boundary. **Content**: step-by-step instructions, tool commands, code snippets.
 
 **Standards** are the reference canon and benchmark rubrics. "What good looks like and why." Used as the **evaluation rubric** against which LLM judges assess skill execution. Loaded JIT by any agent that needs them — design and dev agents when they need deep context on a decision, reviewer agents (`@tech-lead`, `@code-reviewer`) when evaluating output. **Content**: architectural patterns, design philosophy, trade-offs, and detailed rationale.
 
@@ -600,6 +602,7 @@ Workflows are YAML files in `context/workflows/` that encode phase dependencies,
 | content | `content.yaml` | Human-facing writing with personas |
 | continuous-improvement | `continuous-improvement.yaml` | Incident response and retrospective analysis (two modes; framework evolution) |
 | small-task | `small-task.yaml` | Small implementation done directly by the default agent; human approval gate; no delegation |
+| derive-spec | `derive-spec.yaml` | Derive product and/or technical specifications from an existing codebase via deterministic indexer and agent synthesis |
 | agents-md | `agents-md.yaml` | AGENTS.md content source: lightweight YAML file containing token-efficient prose sections (Harness Context, Project Context). Runtime Context is generator-owned and rendered as conditional bullets from `.agent-targets`. Not a phase DAG — loader skips it; adapter generator reads directly via source_file. |
 
 ### Design (`design.yaml`)
@@ -945,6 +948,16 @@ Do not use for: work that triggers a RED heuristic flag without human override, 
 
 ---
 
+### Derive Spec (`derive-spec.yaml`)
+
+Purpose: Derive fresh product and/or technical specifications from an existing codebase (organised or not) without rewriting canonical docs.
+
+File: `context/workflows/derive-spec.yaml`
+
+Runs a deterministic `spec_indexer` (`analyse-repo` skill) first to extract an evidence index, then uses agent synthesis with confidence tiers (`derive-spec` skill), a batched human confirmation round, and a review gate before promotion to `derived/`. Supports `product`, `technical`, and `both` modes (branching after evidence gathering per `index.meta.mode`), and integrates with the `derive-drift` `Sys1` gate for drift-first ranking.
+
+---
+
 ## Orchestration Patterns
 
 This section documents the four coordination shapes the shipped workflows actually use: single agent, sequential chain, hive (parallel agents on a shared contract, with orchestrator scope rules), and iterative loop (gates and rework). They are vocabulary for reading YAML—not separate runtime features. On disk, behaviour is whatever each workflow file says: phase order, `parallel: true` (see `parallel_planning` in `build.yaml`), disjoint `file_scope` where required, and gates.
@@ -1025,16 +1038,22 @@ The `commit-message-template.md` is not only for humans formatting commits: it d
 | Template | Purpose |
 |----------|---------|
 | `agent-template.md` | Starting point for creating a new specialised agent |
+| `architecture-harness.md` | Harness-level architecture specification template |
 | `architecture-template.md` | Standard structure for system architecture documents |
 | `bugs-template.md` | Standard bug tracker format |
 | `commit-message-template.md` | Standard commit message structure with agent session metadata |
+| `derived-spec-template.md` | Output template for derived specifications (`derive-spec.yaml`) |
 | `design-template.md` | Standard design document for complex features or screens |
 | `domain-rules-template.yaml` | Template for domain-specific constraints |
 | `handoff-template.md` | Standard agent handoff format |
 | `logging-template.md` | Canonical schema for the session metrics log and per-task interruption logs |
 | `pr-description-template.md` | Standard pull request description format |
+| `pr-subrepo-checks-template.yml` | GitHub Actions template for validating `context/` subrepo PRs |
+| `pr-subrepo-push-template.yml` | GitHub Actions template for pushing `context/` subrepo updates upstream |
+| `requirements-harness.md` | Harness-level requirements specification template |
 | `requirements-template.md` | Standard requirements structure |
 | `review-template.md` | Standard review finding format |
+| `settings-local-template.json` | Local runtime permissions and settings template |
 | `task-prompt-template.md` | Orchestrator prompt scaffold for spawning agents correctly |
 | `tasks-doc-template.md` | Standard task tracking format |
 | `test-dashboard-template.md` | Standard structure for test dashboards |
@@ -1048,7 +1067,7 @@ The task prompt template deserves particular attention. It carries rule resoluti
 
 Scripts are stored in `context/scripts/` and form the automation layer that turns the framework from a collection of ideas into an operating system with enforcement.
 
-Layout on disk: `decisions/` holds the System-One (`Sys1`) decision engine (`decide.py`, provider adapters, 1:1 co-located gates and rubrics); `generators/` holds workflow and registry generators (today the main entry point is `generate_agents_md.py` alongside `generate_adapters.py`); `validators/` holds pre-commit Python checks (`Sys0`); `tests/` exercises validators, decision gates, and generators against fixtures; `prepare-commit-msg.*` (see [below](#prepare-commit-msg-hook-agent-tokens-on-commits)) appends `tokens=` and `decisions=` deltas to `Agent-Session:` lines for [Continuous improvement](#continuous-improvement-continuous-improvementyaml) telemetry. Anything invoked from git hooks or CI should stay small, deterministic, and safe to run on every commit.
+Layout on disk: `decisions/` holds the System-One (`Sys1`) decision engine (`decide.py`, provider adapters, 1:1 co-located gates and rubrics); `generators/` holds the unified adapter generator (`generate_adapters.py`); `validators/` holds pre-commit Python checks (`Sys0`); `tests/` exercises validators, decision gates, and generators against fixtures; `prepare-commit-msg.*` (see [below](#prepare-commit-msg-hook-agent-tokens-on-commits)) appends `tokens=` and `decisions=` deltas to `Agent-Session:` lines for [Continuous improvement](#continuous-improvement-continuous-improvementyaml) telemetry. Anything invoked from git hooks or CI should stay small, deterministic, and safe to run on every commit.
 
 ### System-One Decision Engine (`context/scripts/decisions/`)
 
@@ -1151,6 +1170,7 @@ Validators are pre-commit hooks stored in `context/scripts/validators/`. Each va
 | `agent_definitions.py` | Utility | Agent definition structural integrity and schema compliance |
 | `adapter_drift.py` | Utility | Adapter projection synchronisation against canonical context definitions |
 | `verify_typst_formatting.py` | Utility | Typst-compatible Markdown formatting rules on staged files |
+| `subrepo_freshness.py` | Utility | Detects divergence between tracked subrepos and canonical upstream repositories before merge to `main` |
 
 #### `workspace_conventions.py`
 
@@ -1196,11 +1216,15 @@ Body attributions are validated too, because the frontmatter checks cannot see a
 
 #### `adapter_drift.py`
 
-Regenerates all adapter projections in memory and compares them against on-disk projections (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agents/skills/`, `.claude/prompts/`, `.github/prompts/`, `.github/instructions/`, `.github/copilot-instructions.md`, `.openai/prompts/`). Fails if any projection has drifted or is missing.
+Regenerates all adapter projections in memory and compares them against on-disk projections (`AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, `.agents/skills/`, `.claude/prompts/`, `.clinerules/`, `.cline/skills/`, `.github/prompts/`, `.github/instructions/`, `.github/copilot-instructions.md`, `.openai/prompts/`). Fails if any projection has drifted or is missing.
 
 #### `verify_typst_formatting.py`
 
 Enforces Typst typesetting formatting rules on Markdown documents (ensuring at least 2 blank lines follow mermaid diagrams and a horizontal rule `---` precedes `##` section headings). Supports `--staged` and `--fix` modes.
+
+#### `subrepo_freshness.py`
+
+Pre-commit and CI validator that detects divergence between tracked `git-subrepo` directories and their canonical upstream repositories before merge to `main`, preventing desynchronisation and push rejections.
 
 #### Hook Activation and Deployment
 
@@ -1499,5 +1523,6 @@ Every workflow YAML includes a `state_recovery` section listing the files an orc
 | 0.5.0   | 2026-09-12 | Editorial | Document skills layer in framework topology, source-of-truth tiers, and rules/standards/skills split. |
 | 0.6.0   | 2026-09-15 | AS        | Restate rules/skills/standards split by verification mechanism and runtime projection: rules verified at zero token cost by code; skills verified by LLM-as-a-judge; standards serve as judge rubrics. Update rule overhead to ~1,300 tokens (<1% of 128k–200k windows). Consolidate `british-english.md` + `EARS-notation-requirements.md` into `tech-writing.md`. Add skills catalogue with `bootstrap-workflow.md` and `intent-fidelity.md`. Document that all generated adapter projections are now gitignored. |
 | 0.7.0   | 2026-12-02 | @documentation | Document `Sys0` / `Sys1` / `Sys2` execution split, `context/scripts/decisions/` CLI and 7 co-located gates, `.agent-targets` and `init.sh` pre-flight updates, 4-level `decision-mode` precedence, bounded backoff and `HANDOFF.md` escalation, workflow DoD governance, `secrets.py` `.env` reconciliation, `decision-log.jsonl` / `.decisions-watermark.json` / `decisions=` commit telemetry, and `tiers.decision` calibrated thresholds and `Sys0` `protected-paths`. |
+| 0.8.0   | 2026-12-04 | AS        | Align Companion title and `alwaysApply: true` rule overhead (~2,600 tokens) with `agentic-framework.md` v0.8.0; document separated LLM-judge verification for skills; add `derive-spec.yaml` to Workflows and TOC; add 6 missing templates (21 total), `subrepo_freshness.py` validator, and remove stale `generate_agents_md.py` reference. |
 
 <!-- typst-skip-end -->
