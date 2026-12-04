@@ -32,7 +32,7 @@ When committing on behalf of an agent (or yourself), verify the message:
 
 ## 2. Pull Requests
 
-When creating a PR, use `context/templates/pr-description-template.md`. Compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
+Before creating a PR, archive completed branch build artefacts with `bash context/scripts/archive_build_artefacts.sh` (commit any `git mv` archive moves, noting any `[WARN]` missing artefacts). Then use `context/templates/pr-description-template.md` and compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
 
 ```bash
 git log main..HEAD --format='%b' | grep '^Agent-Session:'
