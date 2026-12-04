@@ -3,7 +3,6 @@ name: typescript-coder
 description: Builds frontend or backend TypeScript, integrating with Python APIs. Use when creating or modifying TypeScript/React code. Outputs to {project-root}/frontend/ or {project-root}/services/.
 model: medium
 tools:
-  - context7 MCP: current library documentation and usage snippets
   - chrome-devtools MCP: runtime inspection of the rendered UI
 standards:
   - tech-standards.md

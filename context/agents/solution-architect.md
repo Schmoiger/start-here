@@ -4,7 +4,6 @@ description: "Designs system architecture, component boundaries, data flow, and 
 model: large
 tools:
   - exa MCP: reference architectures and technology comparison during design
-  - context7 MCP: current library and framework documentation
   - supabase MCP: schema and policy inspection when designing the data model
 standards:
   - tech-standards.md

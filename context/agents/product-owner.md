@@ -4,7 +4,6 @@ description: "Elicits and structures product requirements, or derives a product 
 model: large
 tools:
   - exa MCP: market and competitor research during elicitation
-  - context7 MCP: current library documentation when scoping feasibility
   - tavily MCP: web search for discovery evidence
 standards:
   - context-framework.md
