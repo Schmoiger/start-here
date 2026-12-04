@@ -23,7 +23,7 @@
 | B-008 | high | fixed | Output | Content at front of derived docs should be in the appendix |
 | B-009 | high | fixed | Output | Architecture process model is currently text instead should be Mermaid |
 | B-010 | high | fixed | Workflow | After open questions have been answered, docs should be updated with answers and confidence band improved |
-| B-011 | high | open | Tooling | Git output (e.g. reviewing commits) pages across more than one screen; shell hangs waiting for input to show the next page |
+| B-011 | high | fixed | Tooling | Git output (e.g. reviewing commits) pages across more than one screen; shell hangs waiting for input to show the next page |
 
 ---
 
@@ -212,6 +212,8 @@ The `## Process Model` section of the derived architecture doc (`artefacts/build
 - [x] Working draft and promoted copy are in sync
 - [ ] `spec_indexer.py verify --doc` still resolves citations (pending, as recorded in the doc's own review record)
 
+---
+
 ## B-008: Content at front of derived docs should be in the appendix
 
 The derived docs are intended for humans and agents. They should be structured to get to the useful content as soon as possible. Boilerplate should be in the appendix as reading them first is token burn.
@@ -238,6 +240,25 @@ These sections are examples of boilerplate that should be put in an appendix:
 - [x] Full scripts suite: 295 passed / 2 skipped / 3 failed — same pre-existing set as before (2 e2e compilation drift + `agents-md.yaml` workflow-schema)
 - [x] ruff check + format clean; `tech_writing.py spelling` clean on all 8 docs, template and skills; adapter projections in sync (`adapter_drift.py` ✅)
 - [x] Making this rule durable: analyse-repo / derive-spec skills + template layout comment + derive-spec.yaml validation all say content-first
+
+---
+
+## B-011: Git output pages across screens and hangs non-interactive shells
+
+#### Symptom
+
+`git log`, `git diff`, and `git show` invoke an interactive pager (`less`) when output exceeds one terminal screen, hanging agent shells waiting for stdin.
+
+#### Fix
+
+- Added `**Git pagers**` guidance (`git --no-pager ...` / `GIT_PAGER=cat git ...`) in `context/skills/agent-sandbox.md` (§Non-Interactive Command Execution).
+- Added unpaged `git log`/`git diff`/`git show` to **Banned Bash Patterns** in `context/rules/bash-environment.md`.
+
+#### Acceptance Criteria
+
+- [x] `agent-sandbox.md` documents `git --no-pager` / `GIT_PAGER=cat`
+- [x] `bash-environment.md` prohibits unpaged multi-screen git commands
+- [x] Runtime adapter projections regenerated (`adapter_drift.py` ✅)
 
 ---
 
