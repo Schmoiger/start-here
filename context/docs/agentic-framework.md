@@ -1,10 +1,10 @@
 # Hive Mind: Designing a Harness for the Agentic Software Development Lifecycle
 
 **Document Status**: Draft  
-**Version**: 0.7.0  
-**Last Updated**: 2 December 2026  
-**Word Count**: ~4,300 words  
-**Reading Time**: ~18 minutes
+**Version**: 0.8.0  
+**Last Updated**: 4 December 2026  
+**Word Count**: ~6,700 words  
+**Reading Time**: ~28 minutes
 
 **Companion**: *Hive Mind: Framework Reference* (`context/docs/agentic-framework-reference.md`)
 
@@ -408,5 +408,6 @@ The framework's design claims are grounded in distributed systems, software engi
 | 0.5.0   | 2026-09-15 | AS        | Restate rules/skills/standards split by verification mechanism: rules verified at zero token cost by code; skills verified by LLM-as-a-judge; standards serve as judge rubrics. Update rule overhead to ~1,300 tokens (<1% of 128k–200k windows). Add `python-scripting` skill as third-agent example. Update `adapter_drift.py` description to reflect that all generated projections are gitignored. |
 | 0.6.0   | 2026-09-11 | AS        | Add `context/workflows/agents-md.yaml` as authoritative source of truth for AGENTS.md content. Document token-efficient, DRY generation from YAML source with dynamic Runtime Context bullets from `.agent-targets`. Update Source of Truth Hierarchy and Adapters section. |
 | 0.7.0   | 2026-12-02 | @documentation | Formalise `Sys0` / `Sys1` / `Sys2` division of labour, tokenomics iron-triangle trade-offs, calibrated thresholds and `protected-paths`, bounded backoff and `HANDOFF.md` escalation, workflow DoD governance, and `decision-log.jsonl` / `decisions=` telemetry. |
+| 0.8.0   | 2026-12-04 | AS        | Add Table of Contents; restructure around the Architecture Spine and the three Iron Triangle pillars (Autonomy, Tokenomics, Intent); add incentives-vs-guardrails framing, empirical caveats, and claim-to-corroboration Further Reading map; align workflow, template, validator, and `alwaysApply` token counts with `context/`. |
 
 <!-- typst-skip-end -->
