@@ -47,17 +47,17 @@ phases:
     name: Schema Migration
     depends_on: [tasks-review]
     agents:
-      - devops  # Write migration files, apply to local instance, verify schema matches expected state
+      - devops  # Write migration files, apply to target dev/local DB, verify schema matches expected state
     outputs:
-      - Migration files in supabase/migrations/ or equivalent
+      - Migration files in the configured migration directory (e.g. migrations/, alembic/versions/, prisma/migrations/, supabase/migrations/)
       - artefacts/build/schema-migration-log.md
     validation:
       - Migration files written with verifiable AC (query returns expected schema)
-      - Migrations applied successfully to local instance
+      - Migrations applied successfully to the target dev/local database
       - Schema verified against expected state (AC command passes)
       - Rollback migration documented
     notes:
-      - devops operates in Supabase local mode for this phase
+      - devops uses the database and migration tooling declared in architecture.md / tech-standards.md (e.g. Alembic, Prisma, Drizzle, or Supabase)
       - Migration files are the "implementation" — AC is the schema assertion, not passing tests
       - Skip this phase if the sprint has no schema changes
 

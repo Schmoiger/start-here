@@ -11,7 +11,7 @@
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
 [WON'TDO] Orchestrator model is large which is unsuitable for small-tasks. Model router should be administered by a small Jev model. This will mean changes to AGENTS.md — Anthropic ("Building Effective Agents") and multi-agent research (CypherMAS, LLMRouterBench) advise keeping the orchestrator on a large/frontier model for decomposition, coordination, and synthesis; pre-flight routing via Sys1 (Jev) is already covered in line 13 and small-task cost via per-task model selection in line 53.
 [x] Framework has token bloat for simple tasks. Implement system 1 thinking (Jev) to pre-classify the work: use Jev to pick which workflow to follow. Add system one models to model LUT.
-[ ] build#schema-migration workflow step assumes Supabase.
+[x] build#schema-migration workflow step assumes Supabase.
 [ ] AlwaysApply: True is only available for Cursor, Windsurf runtime. Each runtime will need its own implementation. Done for Cline.
 [ ] Block `git commit --no-verify` and `git push --no-verify`: add an explicit prohibition in `context/rules/bash-environment.md` and enforce it in `Sys1` `safety` / pre-command checks so agents cannot skip `Sys0` pre-commit validators.
 [ ] Audit `Sys0` validator escape hatches (`[docs-ok]` in `framework_docs_staleness.py`, `# io-boundary` in `testing.py`): surface or flag their use in `HANDOFF.md` / review gates so agents under context pressure cannot silently bypass intent checks.
