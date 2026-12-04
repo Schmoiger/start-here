@@ -186,7 +186,7 @@ Production workflows combine these patterns. **Design** adds one parallel phase 
 
 Workflows are YAML files encoding phase dependencies, agent assignments, quality gates, validation criteria, state recovery procedures, and execution rules. Storing orchestration logic in versionable YAML rather than ad hoc conversation makes it inspectable, diffable, reviewable, and recoverable after context compaction.
 
-Crucially, the workflow set lets the human operator **choose how much autonomy to grant** versus how closely to supervise. The framework ships nine workflows:
+Crucially, the workflow set lets the human operator **choose how much autonomy to grant** versus how closely to supervise. The framework ships ten workflows:
 
 | Workflow | Purpose |
 |----------|---------|
@@ -199,6 +199,7 @@ Crucially, the workflow set lets the human operator **choose how much autonomy t
 | **content** | Human-facing writing with personas |
 | **continuous-improvement** | Incident response and retrospective analysis (proactive review is a mode) |
 | **small-task** | Small implementation done directly by the default agent (the orchestrator when it does not delegate), gated on human approval |
+| **derive-spec** | Derive product and/or technical specifications from an existing codebase via deterministic indexer and agent synthesis |
 
 Per-file summaries, phase tables, and how **design → build → deploy** compose as default delivery: `context/docs/agentic-framework-reference.md` (Workflows).
 
@@ -260,13 +261,13 @@ flowchart TD
 The most consequential token-efficiency decision in the framework is separating **Rules**, **Skills**, and **Standards** by **verification mechanism** and **runtime projection** — not by length or topic:
 
 - **Rules** are deterministic invariants. Binary: followed or not. Verified at **zero token cost** by code (pre-commit hooks, linters, AST parsers). *If it requires an LLM to verify, it is not a rule.* They split into two projection modes:
-  - `alwaysApply: true`: injected into every agent spawn. Must be aggressively succinct. Currently ~1,300 tokens total — less than 1% of a 128k–200k context window, under 0.1% on 1M+ models.
+  - `alwaysApply: true`: injected into every agent spawn. Must be aggressively succinct. Currently ~2,600 tokens total — roughly 1.3%–2% of a 128k–200k context window, under 0.3% on 1M+ models.
   - `alwaysApply: false`: injected JIT by glob match. Still succinct; domain-specific.
   Content is pure constraints: no tutorials, no explanations.
 - **Skills** are procedural runbooks. "How to accomplish X." Verified by **LLM-as-a-judge**: one agent executes the skill, and a separate reviewer agent checks the outcome. Because LLM judges exhibit known biases (self-enhancement when judging their own outputs, verbosity bias, and position bias), the framework intentionally separates execution from verification across distinct specialist agents rather than letting an agent grade its own work. Injected JIT when an agent matches globs or needs to navigate a complex boundary. Step-by-step instructions, tool commands, code snippets.
 - **Standards** are the reference canon and benchmark rubrics. "What good looks like and why." Used as the **evaluation rubric** against which LLM judges assess skill execution. Loaded JIT by any agent that needs them — design and dev agents when they need deep context on a decision, reviewer agents when evaluating output. Architectural patterns, design philosophy, trade-offs, detailed rationale.
 
-The split is driven by the Iron Triangle (Autonomy, Tokenomics, Intent). A typical agent spawn injects 5–8 rules at ~100–200 tokens each, plus the agent definition at ~500–1,000 tokens — roughly 1,500–2,500 tokens of framework overhead. Loading a single full standard would add 2,000–5,000 tokens. The split keeps the execution path lean, the reference path comprehensive, and the procedural path available JIT via skills.
+The split is driven by the Iron Triangle (Autonomy, Tokenomics, Intent). A typical agent spawn injects the `alwaysApply` rules plus 2–5 glob-matched rules alongside the agent definition (~500–1,000 tokens) — roughly 2,500–3,500 tokens of framework overhead. Loading a single full standard would add 2,000–5,000 tokens. The split keeps the execution path lean, the reference path comprehensive, and the procedural path available JIT via skills.
 
 An agent executing a simple Python task needs the 15-token rule that says "run tests with `uv run pytest`." A reviewer evaluating test sufficiency needs the full testing standard. A coder navigating a `uv` PEP 723 inline script needs the `python-scripting` skill. The framework serves all three without forcing any to carry the others' weight.
 
@@ -303,7 +304,7 @@ High autonomy and low token spend are useless if the agent solves the wrong prob
 Before an agent writes a line of code, the context hierarchy shapes what it can see, what shape its output must take, and what behaviour is rewarded:
 
 - **Rules as hard boundaries**: `context/rules/` defines binary invariants (toolchain discipline, workspace conventions, secrets hygiene, testing style) injected at spawn time so agents know the non-negotiables upfront.
-- **Templates as structural contracts**: The framework ships 14 output templates standardising requirements, tasks, bugs, reviews, handoffs, design docs, commit messages, PR descriptions, and agent definitions. Standardised shapes reduce cognitive load for both producing and consuming agents, and make downstream automation reliable.
+- **Templates as structural contracts**: The framework ships 21 templates standardising requirements, tasks, bugs, reviews, handoffs, design docs, commit messages, PR descriptions, CI subrepo workflows, and agent definitions. Standardised shapes reduce cognitive load for both producing and consuming agents, and make downstream automation reliable.
 - **Standards and Skills as quality rubrics**: Standards (`context/standards/`) define what good looks like and why, whilst Skills (`context/skills/`) give step-by-step runbooks for complex boundaries so agents do not have to guess.
 - **Incentives against guardrail subversion**: Most agent shortcutting happens when a model is implicitly rewarded for "finishing" at all costs. The framework counters this structurally:
   - *Separation of powers*: Subagents cannot commit (`workspace-conventions.md`); test authorship (`functional-tester`), implementation (`python-coder`/`typescript-coder`), and review (`tech-lead`, `code-reviewer`, `principles-reviewer`, `security-tester`) are separate roles, so agents cannot grade their own homework.
@@ -319,7 +320,7 @@ Constraints going in are necessary, but not sufficient — *a rule without a val
 2. **`Sys1` pre-gate screens**: Calibrated `compliance`, `safety`, and `derive-drift` gates screen artefacts, commands, and doc-versus-code drift before commit.
 3. **`Sys2` independent review gates and tamper-resistant telemetry**: `@orchestrator` validates subagent reports against workflow `validation:` blocks rather than taking them at face value, specialist reviewers inspect semantic quality, and `prepare-commit-msg.sh` populates `Agent-Session:` (`tool=`, `model=`, `tokens=`) directly from runtime telemetry — rejecting hand-written trailers that telemetry contradicts.
 
-The framework ships 8 rule-mapped pre-commit validators and repository utility validators:
+The framework ships 8 rule-mapped pre-commit validators and 5 repository utility validators:
 
 | Validator | Rule / Purpose | How it works |
 |-----------|----------------|-------------|
@@ -335,6 +336,7 @@ The framework ships 8 rule-mapped pre-commit validators and repository utility v
 | `agent_definitions.py` | Utility | Validates agent definition frontmatter, required fields, and verifies that all referenced standards, rules, and skills exist — in the frontmatter and in the body's `Source` cells and `file.md §section` citations. |
 | `adapter_drift.py` | Utility | Regenerates all adapter projections in-memory and compares against on-disk files to detect drift. |
 | `verify_typst_formatting.py` | Utility | Validates and formats Markdown files according to Typst typesetting rules. |
+| `subrepo_freshness.py` | Utility | Detects divergence between tracked subrepos and canonical upstream repositories before merge to main. |
 
 Consistency compounds. Drift taxes. The templates and validators exist to keep that equation favourable over time.
 
