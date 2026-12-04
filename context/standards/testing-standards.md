@@ -20,6 +20,8 @@
 
 **Green**: Implement minimal code to pass test.
 
+**No Shallow Test Satisfaction ("Reward Hacking")**: Minimal implementation means solving the general requirement without speculative over-engineering — never hardcoding test-fixture values, branching on test inputs, or weakening assertions to turn a red test green. Reviewers must verify that passing tests reflect general behaviour, not narrow assertion gaming.
+
 **Refactor**: Clean up code while maintaining passing tests.
 
 ---

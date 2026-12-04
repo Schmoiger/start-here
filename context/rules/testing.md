@@ -23,3 +23,4 @@ alwaysApply: false
 1. **Assert on Outcomes, Not Interactions**: You MUST assert against state, return values, or observable side effects.
 2. **Minimise Mocks**: You are PROHIBITED from using interaction-based assertions (e.g., `mock.assert_called_once_with(...)`) for internal business-logic collaborators. Use real objects.
 3. **Valid Mocking Boundaries**: You may ONLY use mocks at absolute I/O boundaries where using real objects is impossible or non-deterministic (Network, Database, Filesystem, Clock/Randomness).
+4. **No Reward Hacking**: Implementations MUST satisfy the general requirement and MUST NOT hardcode test-fixture outputs, special-case test inputs, or weaken/delete assertions to pass.
