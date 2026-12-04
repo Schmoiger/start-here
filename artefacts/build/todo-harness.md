@@ -6,6 +6,8 @@
 [ ] Add projection to OpenRouter runtime e.g. new telemetry location
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
+[ ] Add `context/scripts/archive_build_artefacts.sh` (pre-PR) to move `HANDOFF.md`, `tasks-{branch-slug}.md`, and `*-review.md` into `artefacts/build/archive/` (emitting `[WARN]` and exiting `0` if any are missing so orchestrators spot missing subagent deliverables), and wire into `agent-workflows.md` §2 Pull Requests.
+[ ] Add `context/scripts/README.md` providing an inventory of all scripts and what they do across all subfolders (`validators/`, `generators/`, `decisions/`, `hooks/`, `code-specs/`, `setup/`, `tests/`, and root scripts).
 
 ## Done
 
