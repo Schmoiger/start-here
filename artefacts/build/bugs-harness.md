@@ -24,6 +24,7 @@
 | B-009 | high | fixed | Output | Architecture process model is currently text instead should be Mermaid |
 | B-010 | high | fixed | Workflow | After open questions have been answered, docs should be updated with answers and confidence band improved |
 | B-011 | high | fixed | Tooling | Git output (e.g. reviewing commits) pages across more than one screen; shell hangs waiting for input to show the next page |
+| B-012 | low | fixed | Workspace conventions | Ephemeral scratch files accumulate in `.tmp/` root without branch isolation or post-PR cleanup |
 
 ---
 
@@ -259,6 +260,25 @@ These sections are examples of boilerplate that should be put in an appendix:
 - [x] `agent-sandbox.md` documents `git --no-pager` / `GIT_PAGER=cat`
 - [x] `bash-environment.md` prohibits unpaged multi-screen git commands
 - [x] Runtime adapter projections regenerated (`adapter_drift.py` ✅)
+
+---
+
+## B-012: Ephemeral scratch files accumulate in `.tmp/` without branch isolation or post-PR cleanup
+
+#### Symptom
+
+Scratch files (commit message drafts, PR bodies, test output redirects) were written directly to `.tmp/`, risking collisions across concurrent branches and accumulating indefinitely because nothing pruned them after PR submission.
+
+#### Fix
+
+- Scoped all scratch paths to `.tmp/{branch}/` in `context/skills/agent-sandbox.md`, `context/skills/agent-workflows.md`, `context/rules/workspace-conventions.md`, `context/rules/bash-environment.md`, and `context/scripts/generators/adapters/cline/generator.py` (convention-enforced; no `Sys0` blocker needed).
+- Added `context/scripts/cleanup_tmp.sh` and wired it into `context/skills/agent-workflows.md` §2 Pull Requests to remove `.tmp/{branch}/` after `gh pr create` succeeds.
+
+#### Acceptance Criteria
+
+- [x] Skills, rules, and Cline core rule reference `.tmp/{branch}/`
+- [x] `context/scripts/cleanup_tmp.sh` removes `.tmp/{branch}/` cleanly
+- [x] `context/skills/agent-workflows.md` §2 Pull Requests invokes `cleanup_tmp.sh` post-PR
 
 ---
 

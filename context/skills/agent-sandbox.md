@@ -37,22 +37,22 @@ To safely execute complex logic without triggering the sandbox blocks:
 
 ### Executing Inline Python Scripts
 Do not use `python -c "..."` for multi-line scripts. The line-based scanner will flag `#` comments inside strings as potential injections.
-- **Instead**: Write the script to a temporary file (e.g., `.tmp/script.py`) using a dedicated file-writing tool, and execute it via `uv run --project /abs/path python .tmp/script.py`.
+- **Instead**: Write the script to a branch-scoped temporary file (e.g., `.tmp/{branch}/script.py`) using a dedicated file-writing tool, and execute it via `uv run --project /abs/path python .tmp/{branch}/script.py`.
 
 ### Piping and Command Substitution
 Terminal sandboxes often block `$(...)` and `<(...)` constructs, as well as complex pipe chains.
 - **Instead**: Write intermediate outputs to temporary files and read them back in separate steps.
   - *Bad*: `printf "Message" | git commit -F -`
-  - *Good*: Write "Message" to `.tmp/msg.txt`, then run `git commit -F .tmp/msg.txt`
+  - *Good*: Write "Message" to `.tmp/{branch}/msg.txt`, then run `git commit -F .tmp/{branch}/msg.txt`
 
 ### Non-Interactive Command Execution
 
 Agent terminal sessions can hang or lose result reporting when a command emits animated progress, opens an interactive prompt, or receives multi-line arguments inline. Keep commands deterministic and non-interactive:
 
-- **Streaming test runners**: Animated progress spinners (e.g. Vitest) rewrite the terminal buffer with carriage returns, garbling result reporting. Run such tests as `CI=1 yarn test > .tmp/test-out.txt 2>&1` — `CI=1` disables the animated reporter and watch mode; read the file in a separate step. Prefer the env-prefix form over `CI=1 && ...` (see `bash-environment.md` banned patterns). `yarn` is the mandated package manager (`context/standards/tech-standards.md`); never substitute `npm`.
-- **Git pagers**: `git log`, `git diff`, `git show`, and `git branch` invoke an interactive pager (`less`) when output exceeds one screen, hanging non-interactive shells. Always pass `git --no-pager ...` (or `GIT_PAGER=cat git ...`) or redirect output to `.tmp/`.
-- **Interactive CLI tools**: Prompts, editors, and browser confirmations stall automation. Prefer non-interactive forms: `gh pr create --no-browser --body-file .tmp/body.md`; for issues, `gh api repos/{owner}/{repo}/issues --method POST --field title="..." --field body=@.tmp/body.md` instead of the interactive `gh issue create`.
-- **Multi-line arguments**: Multi-line or long values passed inline to a command can be re-parsed as incomplete input. Write them to a temp file first and pass them file-based: `git commit -F .tmp/msg.txt`, `--body-file`, `--field body=@file` — the same discipline as the heredoc ban above.
+- **Streaming test runners**: Animated progress spinners (e.g. Vitest) rewrite the terminal buffer with carriage returns, garbling result reporting. Run such tests as `CI=1 yarn test > .tmp/{branch}/test-out.txt 2>&1` — `CI=1` disables the animated reporter and watch mode; read the file in a separate step. Prefer the env-prefix form over `CI=1 && ...` (see `bash-environment.md` banned patterns). `yarn` is the mandated package manager (`context/standards/tech-standards.md`); never substitute `npm`.
+- **Git pagers**: `git log`, `git diff`, `git show`, and `git branch` invoke an interactive pager (`less`) when output exceeds one screen, hanging non-interactive shells. Always pass `git --no-pager ...` (or `GIT_PAGER=cat git ...`) or redirect output to `.tmp/{branch}/`.
+- **Interactive CLI tools**: Prompts, editors, and browser confirmations stall automation. Prefer non-interactive forms: `gh pr create --no-browser --body-file .tmp/{branch}/body.md`; for issues, `gh api repos/{owner}/{repo}/issues --method POST --field title="..." --field body=@.tmp/{branch}/body.md` instead of the interactive `gh issue create`.
+- **Multi-line arguments**: Multi-line or long values passed inline to a command can be re-parsed as incomplete input. Write them to a branch-scoped temp file first and pass them file-based: `git commit -F .tmp/{branch}/msg.txt`, `--body-file`, `--field body=@file` — the same discipline as the heredoc ban above.
 - **Verify state before retrying**: An apparently failed command may have actually succeeded with broken result reporting. Before retrying or "correcting", verify true state with `git -C <repo> log --oneline -3`, `git -C <repo> status`, `git -C <repo> diff --stat`, or by reading the command's redirect file. Treat "no result signal" as unknown, not failed — never re-run mutating commands on assumption.
 
 ### File Modification and Reading
