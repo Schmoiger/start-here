@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,9 +20,16 @@ from context.scripts.decisions.gates import (
 from context.scripts.decisions.providers.base import DecisionProvider
 
 _DEFAULT_GATE_THRESHOLD = 0.85
-_HOOK_BYPASS_RE = re.compile(
-    r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*\s+(?:commit|push)\b.*?(?:--no-verify\b|\s-n\b)"
-)
+
+
+def _tokenise_shell(command: str) -> list[str]:
+    """Tokenise a shell command in O(n) time, splitting shell operators even without spaces."""
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return command.split()
 
 
 def _detect_hook_bypass(command: str) -> str | None:
@@ -31,10 +37,7 @@ def _detect_hook_bypass(command: str) -> str | None:
     stripped = command.strip()
     if not stripped:
         return None
-    try:
-        tokens = shlex.split(stripped)
-    except ValueError:
-        tokens = stripped.split()
+    tokens = _tokenise_shell(stripped)
 
     # Walk command segments separated by shell operators so chained commands are checked too
     segment: list[str] = []
@@ -82,8 +85,6 @@ def _detect_hook_bypass(command: str) -> str | None:
         ):
             return "Blocked `git commit -n`: bypassing Sys0 git hooks is prohibited."
 
-    if _HOOK_BYPASS_RE.search(stripped):
-        return "Blocked git hook-bypass flag (`--no-verify` / `-n`): bypassing Sys0 git hooks is prohibited."
     return None
 
 
