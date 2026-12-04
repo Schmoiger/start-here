@@ -149,8 +149,8 @@ def collect_uncommitted_delta(
     tokens_out = 0
     model = None
     if not result.error:
-        tokens_in = max(0, int(result.input_tokens or 0))
-        tokens_out = max(0, int(result.output_tokens or 0))
+        tokens_in = max(0, int(result.tokens_in or 0))
+        tokens_out = max(0, int(result.tokens_out or 0))
         model = pcm.short_model(result.model) or result.model
 
     dec_str, _ = pcm.extract_decision_delta(repo_str)
