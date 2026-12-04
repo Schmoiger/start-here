@@ -6,6 +6,7 @@
 [ ] Add projection to OpenRouter runtime e.g. new telemetry location
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
+[ ] Capture PR-creation and uncommitted runtime token deltas in PR Agent Metrics: reuse `prepare-commit-msg.py`'s runtime telemetry extractor in a post-`gh pr create` step (`gh pr edit`) so `### Models & Tokens` includes tokens spent after the final commit (and any asynchronously flushed runtime rows).
 
 ## Done
 
