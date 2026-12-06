@@ -198,6 +198,116 @@ def render_models_and_tokens_section(rows: Sequence[ModelMetricsRow]) -> str:
     return "\n".join(lines)
 
 
+@dataclass
+class AgentMetricsRow:
+    """Aggregated commit + uncommitted metrics for one agent role."""
+
+    agent: str
+    commits: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    includes_uncommitted: bool = False
+
+
+def aggregate_agent_tokens(
+    log_text: str,
+    uncommitted_delta: dict[str, Any] | None = None,
+) -> list[AgentMetricsRow]:
+    """Aggregate per-agent token spend from `agent-tokens=` (or single-agent `agents=`) trailers."""
+    rows: dict[str, AgentMetricsRow] = {}
+
+    def _get_row(agent: str) -> AgentMetricsRow:
+        if agent not in rows:
+            rows[agent] = AgentMetricsRow(agent=agent)
+        return rows[agent]
+
+    for line in log_text.splitlines():
+        if not line.startswith("Agent-Session:"):
+            continue
+        at_m = re.search(r"\bagent-tokens=(\S+)", line)
+        if at_m:
+            for item in at_m.group(1).split(","):
+                m = re.match(r"^([a-z0-9-]+):([\d.]+[KkMm]?)/([\d.]+[KkMm]?)$", item.strip())
+                if not m:
+                    continue
+                row = _get_row(m.group(1))
+                row.commits += 1
+                row.tokens_in += parse_token_count(m.group(2))
+                row.tokens_out += parse_token_count(m.group(3))
+            continue
+
+        agents_m = re.search(r"\bagents=([a-z0-9,-]+)", line)
+        tok_m = re.search(r"\btokens=([\d.]+[KkMm]?)/([\d.]+[KkMm]?)", line)
+        agents = [a.strip() for a in agents_m.group(1).split(",") if a.strip()] if agents_m else []
+        t_in = parse_token_count(tok_m.group(1)) if tok_m else 0
+        t_out = parse_token_count(tok_m.group(2)) if tok_m else 0
+        if len(agents) == 1:
+            row = _get_row(agents[0])
+            row.commits += 1
+            row.tokens_in += t_in
+            row.tokens_out += t_out
+        elif t_in > 0 or t_out > 0:
+            row = _get_row("unknown")
+            row.commits += 1
+            row.tokens_in += t_in
+            row.tokens_out += t_out
+
+    if uncommitted_delta:
+        u_in = int(uncommitted_delta.get("tokens_in") or 0)
+        u_out = int(uncommitted_delta.get("tokens_out") or 0)
+        if u_in > 0 or u_out > 0:
+            u_agent = str(uncommitted_delta.get("agent") or "orchestrator")
+            row = _get_row(u_agent)
+            row.tokens_in += u_in
+            row.tokens_out += u_out
+            row.includes_uncommitted = True
+
+    return sorted(rows.values(), key=lambda r: r.agent)
+
+
+def render_agents_and_tokens_section(rows: Sequence[AgentMetricsRow]) -> str:
+    """Render the `### Agents & Tokens` Markdown table."""
+    lines = [
+        "### Agents & Tokens",
+        "",
+        "| Agent | Commits | Tokens (in) | Tokens (out) |",
+        "|-------|---------|-------------|--------------|",
+    ]
+    if not rows:
+        lines.append("| — | 0 | 0 | 0 |")
+        return "\n".join(lines)
+
+    for row in rows:
+        commit_label = (
+            f"{row.commits} (+uncommitted)" if row.includes_uncommitted else str(row.commits)
+        )
+        lines.append(
+            f"| `{row.agent}` | {commit_label} | "
+            f"{format_token_count(row.tokens_in)} | {format_token_count(row.tokens_out)} |"
+        )
+    return "\n".join(lines)
+
+
+def replace_agents_and_tokens_section(pr_body: str, section_md: str) -> str:
+    """Replace `### Agents & Tokens` in a PR body, or insert after `### Models & Tokens`."""
+    pattern = re.compile(
+        r"^### Agents & Tokens\b.*?(?=\n#{2,3}\s|\Z)",
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    if pattern.search(pr_body):
+        return pattern.sub(section_md.rstrip(), pr_body, count=1)
+
+    models_sec = re.search(
+        r"^### Models & Tokens\b.*?(?=\n#{2,3}\s|\Z)",
+        pr_body,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    if models_sec:
+        insert_at = models_sec.end()
+        return pr_body[:insert_at].rstrip() + "\n\n" + section_md.rstrip() + "\n" + pr_body[insert_at:].lstrip("\n")
+    return replace_models_and_tokens_section(pr_body, section_md)
+
+
 def replace_models_and_tokens_section(pr_body: str, section_md: str) -> str:
     """Replace `### Models & Tokens` in a PR body, or append under `## Agent Metrics`."""
     pattern = re.compile(
@@ -246,11 +356,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     uncommitted = (
         None if args.skip_uncommitted else collect_uncommitted_delta(_REPO_ROOT, args.tool)
     )
+    if not any(line.startswith("Agent-Session:") for line in proc.stdout.splitlines()):
+        sys.stderr.write(
+            "[pr-metrics] Warning: 0 Agent-Session trailers found in git log; "
+            "ensure commits include Agent-Session: before prepare-commit-msg.\n"
+        )
     rows = aggregate_agent_sessions(proc.stdout, uncommitted_delta=uncommitted)
-    section_md = render_models_and_tokens_section(rows)
+    agent_rows = aggregate_agent_tokens(proc.stdout, uncommitted_delta=uncommitted)
+    models_md = render_models_and_tokens_section(rows)
+    agents_md = render_agents_and_tokens_section(agent_rows)
 
     if not args.pr:
-        print(section_md)
+        print(f"{models_md}\n\n{agents_md}")
         return 0
 
     view_proc = subprocess.run(
@@ -259,7 +376,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         capture_output=True,
         text=True,
     )
-    updated_body = replace_models_and_tokens_section(view_proc.stdout, section_md)
+    updated_body = replace_models_and_tokens_section(view_proc.stdout, models_md)
+    updated_body = replace_agents_and_tokens_section(updated_body, agents_md)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as tmp:
         tmp.write(updated_body)
         tmp_path = Path(tmp.name)

@@ -46,6 +46,7 @@ class ExtractionResult:
     runtime: Optional[str] = None
     error: Optional[str] = None
     watermark_updates: dict[str, Any] = field(default_factory=dict)
+    agent_tokens: Optional[dict[str, Tuple[int, int]]] = None
 
 
 def format_tokens(count: int) -> str:
@@ -866,6 +867,28 @@ def _persist_decision_watermark(
         write_watermark(decisions_wm_path, decision_watermark)
 
 
+def _format_agent_tokens(agents_csv: Optional[str], result: ExtractionResult) -> Optional[str]:
+    """Build `agent-tokens=<agent>:<in>/<out>,...` from runtime attribution or single-agent commits."""
+    if result.agent_tokens:
+        entries = [
+            f"{agent}:{format_tokens(tok_in)}/{format_tokens(tok_out)}"
+            for agent, (tok_in, tok_out) in result.agent_tokens.items()
+            if tok_in > 0 or tok_out > 0
+        ]
+        return f"agent-tokens={','.join(entries)}" if entries else None
+
+    if (result.tokens_in <= 0 and result.tokens_out <= 0) or not agents_csv:
+        return None
+
+    agents = [a.strip() for a in agents_csv.split(",") if a.strip()]
+    if len(agents) == 1:
+        return (
+            f"agent-tokens={agents[0]}:"
+            f"{format_tokens(result.tokens_in)}/{format_tokens(result.tokens_out)}"
+        )
+    return None
+
+
 def update_commit_message(
     msg_file: str,
     token_str: Optional[str],
@@ -873,6 +896,7 @@ def update_commit_message(
     model: Optional[str] = None,
     runtime: Optional[str] = None,
     decision_str: Optional[str] = None,
+    agent_tokens_str: Optional[str] = None,
 ) -> bool:
     """Inject or update runtime-verified tool=/model=/tokens=/decisions= on Agent-Session.
 
@@ -903,11 +927,15 @@ def update_commit_message(
                 lines[i] = _set_trailer_field(lines[i], "tool", tool)
             if model:
                 lines[i] = _set_trailer_field(lines[i], "model", model)
-            for key, raw_val in (("tokens", token_str), ("decisions", decision_str)):
+            for key, raw_val in (
+                ("tokens", token_str),
+                ("agent-tokens", agent_tokens_str),
+                ("decisions", decision_str),
+            ):
                 if raw_val:
                     lines[i] = _set_trailer_field(lines[i], key, raw_val.removeprefix(f"{key}="))
-                elif re.search(rf"\b{key}=\S+", lines[i]):
-                    lines[i] = re.sub(rf"\s+{key}=\S+", "", lines[i])
+                elif re.search(rf"\b{re.escape(key)}=\S+", lines[i]):
+                    lines[i] = re.sub(rf"\s+{re.escape(key)}=\S+", "", lines[i])
             updated = True
             agent_idx = i
             break
@@ -952,18 +980,23 @@ def main() -> None:
         sys.exit(0)
 
     if "Agent-Session:" not in content:
-        # Human commit; do nothing
+        # Human commit; warn on stderr so agent omissions are visible immediately
+        sys.stderr.write(
+            "[prepare-commit-msg] Notice: no Agent-Session: trailer found; skipped telemetry injection.\n"
+        )
         sys.exit(0)
 
     repo_root = get_git_repo_root()
     if not repo_root:
         sys.exit(0)
 
-    # Extract declared tool container from Agent-Session line
+    # Extract declared tool container and agents list from Agent-Session line
     declared_tool = None
     tool_match = re.search(r"tool=([a-zA-Z0-9_\-]+)", content)
     if tool_match:
         declared_tool = tool_match.group(1)
+    agents_match = re.search(r"agents=([a-zA-Z0-9,\-]+)", content)
+    declared_agents = agents_match.group(1) if agents_match else None
 
     extractor = select_extractor(declared_tool, repo_root)
     watermark_file = get_watermark_path(repo_root, extractor.name)
@@ -983,10 +1016,11 @@ def main() -> None:
         _persist_decision_watermark(repo_root, decision_str, decision_watermark)
         sys.exit(0)
 
-    # Populate runtime-verified tool=, model=, and (when consumed) tokens=.
+    # Populate runtime-verified tool=, model=, and (when consumed) tokens= / agent-tokens=.
     token_str = None
     if result.tokens_in > 0 or result.tokens_out > 0:
         token_str = f"tokens={format_tokens(result.tokens_in)}/{format_tokens(result.tokens_out)}"
+    agent_tokens_str = _format_agent_tokens(declared_agents, result)
 
     update_commit_message(
         msg_file,
@@ -995,6 +1029,7 @@ def main() -> None:
         model=short_model(result.model),
         runtime=extractor.name,
         decision_str=decision_str,
+        agent_tokens_str=agent_tokens_str,
     )
 
     # Persist watermark updates for next commit

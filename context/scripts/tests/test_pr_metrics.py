@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from context.scripts.git.pr_metrics import (
     aggregate_agent_sessions,
+    aggregate_agent_tokens,
     parse_token_count,
+    render_agents_and_tokens_section,
     render_models_and_tokens_section,
+    replace_agents_and_tokens_section,
     replace_models_and_tokens_section,
 )
 
@@ -64,4 +67,39 @@ def test_replace_models_and_tokens_section_updates_existing_table() -> None:
     assert "Added `### Models & Tokens` to template." in updated
     assert "| old |" not in updated
     assert "| `antigravity` | `gemini-4-hydrogen` | 1 | 100.0K | 1.0K | 0 / $0.000 |" in updated
+    assert "## Test Plan" in updated
+
+
+def test_aggregate_agent_tokens_handles_explicit_and_single_agent_fallbacks() -> None:
+    log_text = (
+        "Agent-Session: agents=orchestrator,python-coder tool=antigravity model=gemini-4-neon "
+        "tokens=1.50M/10.0K agent-tokens=orchestrator:1.00M/6.0K,python-coder:500.0K/4.0K\n"
+        "Agent-Session: agents=functional-tester tool=antigravity model=gemini-4-hydrogen "
+        "tokens=200.0K/2.0K\n"
+    )
+    uncommitted = {"agent": "orchestrator", "tokens_in": 100_000, "tokens_out": 500}
+    rows = aggregate_agent_tokens(log_text, uncommitted_delta=uncommitted)
+
+    by_agent = {r.agent: r for r in rows}
+    assert by_agent["orchestrator"].commits == 1
+    assert by_agent["orchestrator"].tokens_in == 1_100_000
+    assert by_agent["orchestrator"].tokens_out == 6_500
+    assert by_agent["orchestrator"].includes_uncommitted is True
+    assert by_agent["python-coder"].tokens_in == 500_000
+    assert by_agent["functional-tester"].tokens_in == 200_000
+
+
+def test_replace_agents_and_tokens_section_inserts_after_models_table() -> None:
+    body = (
+        "## Agent Metrics\n\n"
+        "### Models & Tokens\n\n| Runtime | Model |\n|---|---|\n| `antigravity` | `gemini-4-neon` |\n\n"
+        "## Test Plan\n\n- [x] ok\n"
+    )
+    rows = aggregate_agent_tokens(
+        "Agent-Session: agents=orchestrator tool=antigravity model=gemini-4-neon "
+        "tokens=100.0K/1.0K agent-tokens=orchestrator:100.0K/1.0K\n"
+    )
+    updated = replace_agents_and_tokens_section(body, render_agents_and_tokens_section(rows))
+    assert "### Agents & Tokens" in updated
+    assert "| `orchestrator` | 1 | 100.0K | 1.0K |" in updated
     assert "## Test Plan" in updated

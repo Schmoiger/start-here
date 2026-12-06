@@ -40,6 +40,12 @@
 |---------|-------|---------|-------------|--------------|-------------------------------|
 | <tool> | <model> | <count> | <total> | <total> | <calls> / $<usd> |
 
+### Agents & Tokens
+
+| Agent | Commits | Tokens (in) | Tokens (out) |
+|-------|---------|-------------|--------------|
+| <agent> | <count> | <total> | <total> |
+
 ## Test Plan
 
 - [ ] <verification step>

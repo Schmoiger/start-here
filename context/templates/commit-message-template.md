@@ -66,9 +66,10 @@ Agent-Session: tool=<tool> model=<model> agents=<agent-ids>
 | dispatch | Orchestrator | Who initiated the task | dispatch=orchestrator, dispatch=human |
 | interactions | Orchestrator | Total human messages across orchestrator + subagent | interactions=0 |
 | approvals | Orchestrator | Total tool/action approvals across orchestrator + subagent | approvals=2 |
+| agent-tokens | prepare-commit-msg hook (runtime telemetry) — do not hand-write | Optional per-agent token spend (`agent-tokens=<agent>:<in>/<out>[,...]`), populated automatically for single-agent commits or when the runtime reports per-agent attribution | agent-tokens=orchestrator:8.2K/5.1K |
 | decisions | prepare-commit-msg hook (`decision-log.jsonl`) — do not hand-write | Optional `Sys1` call count, input/output tokens, USD spend, and degradation flag (`decisions=<calls>/<in>/<out>/$<usd>[/degraded]`); omitted when 0 calls | decisions=14/5.6K/840/$0.004, decisions=3/1.2K/180/$0.001/degraded |
 
-`tool=`, `model=`, `tokens=`, and `decisions=` are populated automatically by the `prepare-commit-msg` hook from runtime telemetry and `artefacts/build/metrics/decision-log.jsonl` — do not include them manually. Hand-written `tool=`/`model=` values the `commit-msg` validator cannot corroborate against the runtime session are rejected, and `decisions=` is omitted automatically when zero `Sys1` calls occurred since the previous commit.
+`tool=`, `model=`, `tokens=`, `agent-tokens=`, and `decisions=` are populated automatically by the `prepare-commit-msg` hook from runtime telemetry and `artefacts/build/metrics/decision-log.jsonl` — do not include them manually. Hand-written `tool=`/`model=` values the `commit-msg` validator cannot corroborate against the runtime session are rejected, and `decisions=` is omitted automatically when zero `Sys1` calls occurred since the previous commit.
 
 **Counting rule**: `interactions` and `approvals` measure the **total human cost** for the task. The orchestrator sums its own human touchpoints (e.g. asking the human about the task, getting tool approvals for the commit) plus the subagent's. `dispatch=orchestrator` with `interactions=0 approvals=0` means nobody needed a human for anything.
 

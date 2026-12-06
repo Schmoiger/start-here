@@ -955,3 +955,31 @@ def test_decisions_watermark_should_update_watermark_and_omit_second_commit_when
 
     # Then decisions= is omitted from the second commit message
     assert "decisions=" not in msg2.read_text(encoding="utf-8")
+
+
+def test_format_agent_tokens_handles_single_agent_and_explicit_map() -> None:
+    single = ExtractionResult(tokens_in=12_500, tokens_out=400)
+    assert _mod._format_agent_tokens("orchestrator", single) == "agent-tokens=orchestrator:12.5K/400"
+    assert _mod._format_agent_tokens("orchestrator,python-coder", single) is None
+
+    explicit = ExtractionResult(
+        tokens_in=15_000,
+        tokens_out=600,
+        agent_tokens={"orchestrator": (10_000, 400), "python-coder": (5_000, 200)},
+    )
+    assert (
+        _mod._format_agent_tokens("orchestrator,python-coder", explicit)
+        == "agent-tokens=orchestrator:10.0K/400,python-coder:5.0K/200"
+    )
+
+
+def test_prepare_commit_msg_emits_notice_when_agent_session_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text("chore(test): human commit\n\nBody.\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["prepare-commit-msg.py", str(msg)])
+    with pytest.raises(SystemExit) as exc:
+        _mod.main()
+    assert exc.value.code == 0
+    assert "no Agent-Session: trailer found" in capsys.readouterr().err
