@@ -62,6 +62,34 @@ This repository is an engineering harness for choosing and optimising which side
 ./init.sh -p n my-app -d e openrouter -d m system-one -y
 ```
 
+#### Bootstrap Workflows
+
+How you use `./init.sh` depends on the state of the repository:
+
+1. **Fresh repository (no `context/` directory yet)**
+   - Copy `init.sh` into the repository root (and commit it if you want a clean working tree afterwards).
+   - Run `./init.sh` (or `./init.sh -y` for defaults).
+   - Because `context/` does not exist, `init.sh` runs `git subrepo clone https://github.com/Schmoiger/agents-framework.git context -b main` and then executes `context/scripts/setup/init_repo.py` to project configs, hooks, and subrepos.
+
+2. **Repository already has a valid `context/` subrepo (with `context/.gitrepo`)**
+   - If `context/` already has `context/scripts/setup/init_repo.py`, pull the latest subrepo updates via:
+     ```bash
+     ./init.sh -s down context
+     ```
+     (or `./init.sh -s d`, which pulls configured subrepos down from upstream before running setup).
+   - If `context/` is an older `git-subrepo` checkout without `init_repo.py`, commit `init.sh` first so `git status` is clean, then run `./init.sh` and answer `y` to `Pull latest context/ subrepo now?`.
+
+3. **Repairing a repository with a legacy or broken `context/` (no `.gitrepo`, or a copied `.gitrepo`)**
+   - `init.sh` cannot overwrite a non-subrepo `context/` directory in place. To repair it:
+     1. Commit `init.sh` (if you copied or updated it) so your working tree is clean.
+     2. Remove the old `context/` directory and commit the removal (if an old `commit-msg` hook fails because `context/` was just removed, use `--no-verify` for that intermediate commit):
+        ```bash
+        git rm -rf context && rm -rf context
+        git commit --no-verify -m "chore(context): remove old context before subrepo clone"
+        ```
+     3. Run `./init.sh`. Since `context/` no longer exists, `init.sh` clones `agents-framework.git` into `context/` via `git subrepo clone` and runs `init_repo.py`.
+   - **Note**: If the repository still has an old `.pre-commit-config.yaml` pointing to a deleted validator path, `git subrepo clone` may fail on its final `git commit` step. In that case, commit the staged `context/` with `git commit --no-verify`, then re-run `./init.sh` so `init_repo.py` updates `.pre-commit-config.yaml`.
+
 ### Further Reading
 
 - [Context Directory Guide](context/README.md) — Complete inventory of agents, standards, rules, skills, and workflows
