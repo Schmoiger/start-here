@@ -983,3 +983,38 @@ def test_prepare_commit_msg_emits_notice_when_agent_session_missing(
         _mod.main()
     assert exc.value.code == 0
     assert "no Agent-Session: trailer found" in capsys.readouterr().err
+
+
+def test_extract_effort_from_transcript_and_inject_on_commit_msg(tmp_path: Path) -> None:
+    session_id = "sess-effort-1"
+    db_dir = tmp_path / "conversations"
+    db_dir.mkdir()
+    db_path = db_dir / f"{session_id}.db"
+    db_path.write_bytes(b"")
+
+    logs_dir = tmp_path / "brain" / session_id / ".system_generated" / "logs"
+    logs_dir.mkdir(parents=True)
+    (logs_dir / "transcript.jsonl").write_text(
+        json.dumps({"type": "USER_INPUT"}) + "\n"
+        + json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen-medium"}) + "\n",
+        encoding="utf-8",
+    )
+
+    assert _mod._extract_effort_from_transcript(str(db_path), session_id) == "medium"
+
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text(
+        "feat(telemetry): test effort\n\nBody.\n\nAgent-Session: agents=orchestrator\n",
+        encoding="utf-8",
+    )
+    assert _mod.update_commit_message(
+        str(msg),
+        "tokens=10.0K/500",
+        tool="antigravity",
+        model="gemini-4-hydrogen",
+        runtime="antigravity",
+        agent_tokens_str="agent-tokens=orchestrator:10.0K/500",
+        effort="medium",
+    )
+    text = msg.read_text(encoding="utf-8")
+    assert "model=gemini-4-hydrogen effort=medium tokens=10.0K/500" in text

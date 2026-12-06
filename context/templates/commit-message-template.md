@@ -61,6 +61,7 @@ Agent-Session: tool=<tool> model=<model> agents=<agent-ids>
 |-------|------------|--------|---------|
 | tool | prepare-commit-msg hook (runtime telemetry) — do not hand-write | The IDE/platform running the model | tool=cursor, tool=claude-code |
 | model | prepare-commit-msg hook (runtime telemetry) — do not hand-write | The model/backend used, without provider prefix | model=sonnet, model=deepseek-v4-flash-0731 |
+| effort | prepare-commit-msg hook (runtime telemetry) — do not hand-write | Optional thinking/reasoning effort level (`none\|low\|medium\|high\|max`) when reported by runtime telemetry | effort=medium, effort=high |
 | agents | Agent or orchestrator | Agent role(s) from context/agents | agents=python-coder |
 | duration | Orchestrator | Minutes or hours | duration=45m |
 | dispatch | Orchestrator | Who initiated the task | dispatch=orchestrator, dispatch=human |

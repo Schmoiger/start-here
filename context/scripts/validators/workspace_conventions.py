@@ -111,11 +111,12 @@ _AGENT_TOKENS_OPT = (
     r"(?:\s+agent-tokens=[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?"
     r"(?:,[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)*)?"
 )
+_EFFORT_OPT = r"(?:\s+effort=(?:none|low|medium|high|max))?"
 AGENT_SESSION_PATTERN = re.compile(
     r"^Agent-Session:\s+"
     r"(?:"
     # Canonical form: tool=, model=, agents= first (commit-message-template.md).
-    r"tool=[a-z0-9-]+\s+model=[a-z0-9.-]+\s+agents=[a-z0-9,-]+"
+    r"tool=[a-z0-9-]+\s+model=[a-z0-9.-]+" + _EFFORT_OPT + r"\s+agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
     r"(?:\s+interactions=\d+)?"
@@ -124,7 +125,7 @@ AGENT_SESSION_PATTERN = re.compile(
     + _AGENT_TOKENS_OPT
     + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
-    # Hook-appended form: prepare-commit-msg appends tool=, model=, tokens=,
+    # Hook-appended form: prepare-commit-msg appends tool=, model=, effort=, tokens=,
     # agent-tokens=, and optional decisions= to a trailer authored without them (hook-owned fields).
     r"agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
@@ -132,7 +133,8 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+interactions=\d+)?"
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tool=[a-z0-9-]+)(?:\s+model=[a-z0-9.-]+)"
-    r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
+    + _EFFORT_OPT
+    + r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
     + _AGENT_TOKENS_OPT
     + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r")$"

@@ -47,6 +47,7 @@ class ExtractionResult:
     error: Optional[str] = None
     watermark_updates: dict[str, Any] = field(default_factory=dict)
     agent_tokens: Optional[dict[str, Tuple[int, int]]] = None
+    effort: Optional[str] = None
 
 
 def format_tokens(count: int) -> str:
@@ -181,6 +182,41 @@ class BaseExtractor:
         raise NotImplementedError
 
 
+_EFFORT_SUFFIX_RE = re.compile(r"-(low|medium|high|max)$")
+
+
+def _extract_effort_from_transcript(db_path: str, session_id: str) -> Optional[str]:
+    """Read the latest effort suffix (e.g. 'medium') from Antigravity's transcript.jsonl."""
+    transcript_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(db_path))),
+        "brain",
+        session_id,
+        ".system_generated",
+        "logs",
+        "transcript.jsonl",
+    )
+    if not os.path.isfile(transcript_path):
+        return None
+    try:
+        with open(transcript_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for raw in reversed(lines):
+        if '"model"' not in raw:
+            continue
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        model_val = obj.get("model")
+        if isinstance(model_val, str):
+            m = _EFFORT_SUFFIX_RE.search(model_val.strip().lower())
+            if m:
+                return m.group(1)
+    return None
+
+
 class AntigravityExtractor(BaseExtractor):
     """Extractor for Google Antigravity / Gemini IDE SQLite conversation telemetry."""
 
@@ -299,6 +335,7 @@ class AntigravityExtractor(BaseExtractor):
             thinking_tokens=delta_thinking,
             model=effective_model,
             runtime="antigravity",
+            effort=_extract_effort_from_transcript(db_path, session_id),
             watermark_updates={
                 "session_id": session_id,
                 "last_idx": max_idx,
@@ -897,6 +934,7 @@ def update_commit_message(
     runtime: Optional[str] = None,
     decision_str: Optional[str] = None,
     agent_tokens_str: Optional[str] = None,
+    effort: Optional[str] = None,
 ) -> bool:
     """Inject or update runtime-verified tool=/model=/tokens=/decisions= on Agent-Session.
 
@@ -927,6 +965,8 @@ def update_commit_message(
                 lines[i] = _set_trailer_field(lines[i], "tool", tool)
             if model:
                 lines[i] = _set_trailer_field(lines[i], "model", model)
+            if effort:
+                lines[i] = _set_trailer_field(lines[i], "effort", effort)
             for key, raw_val in (
                 ("tokens", token_str),
                 ("agent-tokens", agent_tokens_str),
@@ -1030,6 +1070,7 @@ def main() -> None:
         runtime=extractor.name,
         decision_str=decision_str,
         agent_tokens_str=agent_tokens_str,
+        effort=result.effort,
     )
 
     # Persist watermark updates for next commit
