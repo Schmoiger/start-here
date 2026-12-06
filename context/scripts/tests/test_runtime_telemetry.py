@@ -955,3 +955,133 @@ def test_decisions_watermark_should_update_watermark_and_omit_second_commit_when
 
     # Then decisions= is omitted from the second commit message
     assert "decisions=" not in msg2.read_text(encoding="utf-8")
+
+
+def test_format_agent_tokens_handles_single_agent_and_explicit_map() -> None:
+    single = ExtractionResult(tokens_in=12_500, tokens_out=400)
+    assert _mod._format_agent_tokens("orchestrator", single) == "agent-tokens=orchestrator:12.5K/400"
+    assert _mod._format_agent_tokens("orchestrator,python-coder", single) is None
+
+    explicit = ExtractionResult(
+        tokens_in=15_000,
+        tokens_out=600,
+        agent_tokens={"orchestrator": (10_000, 400), "python-coder": (5_000, 200)},
+    )
+    assert (
+        _mod._format_agent_tokens("orchestrator,python-coder", explicit)
+        == "agent-tokens=orchestrator:10.0K/400,python-coder:5.0K/200"
+    )
+
+
+def test_prepare_commit_msg_emits_notice_when_agent_session_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text("chore(test): human commit\n\nBody.\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["prepare-commit-msg.py", str(msg)])
+    with pytest.raises(SystemExit) as exc:
+        _mod.main()
+    assert exc.value.code == 0
+    assert "no Agent-Session: trailer found" in capsys.readouterr().err
+
+
+def test_extract_effort_from_transcript_and_inject_on_commit_msg(tmp_path: Path) -> None:
+    session_id = "sess-effort-1"
+    db_dir = tmp_path / "conversations"
+    db_dir.mkdir()
+    db_path = db_dir / f"{session_id}.db"
+    db_path.write_bytes(b"")
+
+    logs_dir = tmp_path / "brain" / session_id / ".system_generated" / "logs"
+    logs_dir.mkdir(parents=True)
+    (logs_dir / "transcript.jsonl").write_text(
+        json.dumps({"type": "USER_INPUT"}) + "\n"
+        + json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen-medium"}) + "\n",
+        encoding="utf-8",
+    )
+
+    assert _mod._extract_effort_from_transcript(str(db_path), session_id) == "medium"
+
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text(
+        "feat(telemetry): test effort\n\nBody.\n\nAgent-Session: agents=orchestrator\n",
+        encoding="utf-8",
+    )
+    assert _mod.update_commit_message(
+        str(msg),
+        "tokens=10.0K/500",
+        tool="antigravity",
+        model="gemini-4-hydrogen",
+        runtime="antigravity",
+        agent_tokens_str="agent-tokens=orchestrator:10.0K/500",
+        effort="medium",
+    )
+    text = msg.read_text(encoding="utf-8")
+    assert "model=gemini-4-hydrogen effort=medium tokens=10.0K/500" in text
+
+
+def test_effort_extraction_for_copilot_claude_and_cline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Copilot: reads reasoningEffort / effort suffix from chatSessions/*.jsonl
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    ws_storage = tmp_path / "vscode_ws" / "abc123"
+    chat_dir = ws_storage / "chatSessions"
+    chat_dir.mkdir(parents=True)
+    (ws_storage / "workspace.json").write_text(json.dumps({"folder": f"file://{repo}"}))
+    (chat_dir / "s1.jsonl").write_text(
+        json.dumps(
+            {
+                "metadata": {
+                    "promptTokens": 100,
+                    "outputTokens": 20,
+                    "resolvedModel": "claude-sonnet",
+                    "reasoningEffort": "high",
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    copilot = _mod.CopilotExtractor()
+    copilot.search_dirs = [str(tmp_path / "vscode_ws")]
+    c_res = copilot.extract_delta(str(repo), {})
+    assert c_res.effort == "high"
+    assert c_res.model == "claude-sonnet"
+
+    # Claude Code: reads message.model and effort from ~/.claude/projects/<mangled>/
+    fake_home = tmp_path / "home"
+    mangled = str(repo).replace("/", "-")
+    claude_sess = fake_home / ".claude" / "projects" / mangled / "sess-1"
+    claude_sess.mkdir(parents=True)
+    (claude_sess / "events.jsonl").write_text(
+        json.dumps(
+            {
+                "effort": "medium",
+                "message": {"model": "claude-sonnet-4", "usage": {"input_tokens": 50, "output_tokens": 10}},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOME", str(fake_home))
+    cl_res = _mod.ClaudeExtractor().extract_delta(str(repo), {})
+    assert cl_res.effort == "medium"
+    assert cl_res.model == "claude-sonnet-4"
+
+    # Cline: reads reasoningEffort from session meta JSON
+    cline_home = tmp_path / "cline"
+    monkeypatch.setenv("CLINE_DATA_DIR", str(cline_home))
+    sdir = _make_cline_session(cline_home, "c1", str(repo), [])
+    meta_path = sdir / "c1.json"
+    meta = json.loads(meta_path.read_text())
+    meta["reasoningEffort"] = "low"
+    meta_path.write_text(json.dumps(meta))
+    (sdir / "c1.messages.json").write_text(
+        json.dumps(
+            [{"role": "assistant", "metrics": {"inputTokens": 40, "outputTokens": 5}}]
+        )
+    )
+    cline_res = _mod.ClineExtractor().extract_delta(str(repo), {})
+    assert cline_res.effort == "low"

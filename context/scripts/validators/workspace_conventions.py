@@ -107,28 +107,36 @@ RULES_REF = "See context/rules/workspace-conventions.md §2 (Git Commits)"
 
 # Tokens= comes from prepare-commit-msg.format_tokens(): no suffix (<1000),
 # 'K' (>=1000), or 'M' (>=1_000_000). Lowercase variants are tolerated too.
+_AGENT_TOKENS_OPT = (
+    r"(?:\s+agent-tokens=[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?"
+    r"(?:,[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)*)?"
+)
+_EFFORT_OPT = r"(?:\s+effort=(?:none|low|medium|high|max))?"
 AGENT_SESSION_PATTERN = re.compile(
     r"^Agent-Session:\s+"
     r"(?:"
     # Canonical form: tool=, model=, agents= first (commit-message-template.md).
-    r"tool=[a-z0-9-]+\s+model=[a-z0-9.-]+\s+agents=[a-z0-9,-]+"
+    r"tool=[a-z0-9-]+\s+model=[a-z0-9.-]+" + _EFFORT_OPT + r"\s+agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
     r"(?:\s+interactions=\d+)?"
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
-    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
+    + _AGENT_TOKENS_OPT
+    + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
-    # Hook-appended form: prepare-commit-msg appends tool=, model=, tokens=,
-    # and optional decisions= to a trailer authored without them (hook-owned fields).
+    # Hook-appended form: prepare-commit-msg appends tool=, model=, effort=, tokens=,
+    # agent-tokens=, and optional decisions= to a trailer authored without them (hook-owned fields).
     r"agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
     r"(?:\s+interactions=\d+)?"
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tool=[a-z0-9-]+)(?:\s+model=[a-z0-9.-]+)"
-    r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
-    r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
+    + _EFFORT_OPT
+    + r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
+    + _AGENT_TOKENS_OPT
+    + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r")$"
 )
 TOOL_FIELD_PATTERN = re.compile(r"\btool=([a-z0-9-]+)")
@@ -230,7 +238,12 @@ def _has_explanatory_body(lines: list[str]) -> bool:
     return False
 
 
-def validate_commit_message(msg: str, repo_root: str | None = None) -> tuple[bool, str]:
+def validate_commit_message(
+    msg: str,
+    repo_root: str | None = None,
+    *,
+    require_agent_session: bool = False,
+) -> tuple[bool, str]:
     """Validate commit message against conventional commits and agent trailers."""
     lines = msg.strip().split("\n")
     if not lines or not lines[0].strip():
@@ -285,6 +298,9 @@ def validate_commit_message(msg: str, repo_root: str | None = None) -> tuple[boo
                 declared_tool = tool_m.group(1)
             if model_m:
                 declared_model = model_m.group(1)
+
+    if require_agent_session and not has_agent_session:
+        return False, "Missing Agent-Session: trailer (required for agent commits)"
 
     if has_agent_session and not has_coauthor:
         return False, "Agent commits require Co-Authored-By line when Agent-Session is present"
@@ -698,7 +714,11 @@ def _auto_detect(args: list[str]) -> int:
         msg = p.read_text()
         if msg.startswith(("Merge ", "Revert ")):
             return 0
-        is_valid, err = validate_commit_message(msg, repo_root=str(Path.cwd()))
+        is_valid, err = validate_commit_message(
+            msg,
+            repo_root=str(Path.cwd()),
+            require_agent_session=getattr(args, "require_agent_session", False),
+        )
         if not is_valid:
             print(f"❌ Invalid commit message:\n{err}\n{RULES_REF}", file=sys.stderr)
             return 1
@@ -750,6 +770,11 @@ def main() -> int:
 
     commit_parser = subparsers.add_parser("commit-msg", help="Validate commit message")
     commit_parser.add_argument("file", help="Path to commit message file")
+    commit_parser.add_argument(
+        "--require-agent-session",
+        action="store_true",
+        help="Reject commits that omit the Agent-Session: trailer.",
+    )
 
     metrics_parser = subparsers.add_parser("metrics", help="Validate metrics JSONL file")
     metrics_parser.add_argument("file", help="Path to metrics file")
@@ -773,7 +798,11 @@ def main() -> int:
         msg = p.read_text()
         if msg.startswith(("Merge ", "Revert ")):
             return 0
-        is_valid, err = validate_commit_message(msg, repo_root=str(Path.cwd()))
+        is_valid, err = validate_commit_message(
+            msg,
+            repo_root=str(Path.cwd()),
+            require_agent_session=getattr(args, "require_agent_session", False),
+        )
         if not is_valid:
             print(f"❌ Invalid commit message:\n{err}\n{RULES_REF}", file=sys.stderr)
             return 1

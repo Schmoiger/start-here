@@ -42,17 +42,11 @@ alwaysApply: true
 2. **When to Commit**: If following a workflow, commit after conclusion of every workflow step, in logical groups. If not following a workflow, commit when human directs.
 3. **Pre-Commit**: Always format before staging (e.g. `uv run ruff format {files}` or `yarn biome check --write {files}`). If a hook reverts your changes, read the formatted file and commit it.
 4. **Message Format**: Commit header MUST follow `{type}({scope}): {description}` and less than 72 characters. Separate commit body MUST be present and follow `context/templates/commit-message-template.md`.
-5. **Agent Trailers**: Do not guess the data for the agent trailer (`Agent-Session` and `Co-Authored-By`); use `context/scripts/git/prepare-commit-msg.sh`.
+5. **Agent Trailers**: Do not guess the data for the agent trailer (`Agent-Session` and `Co-Authored-By`); let `.git/hooks/prepare-commit-msg` (`context/scripts/git/prepare-commit-msg.sh`) populate them at commit time.
    - `Co-Authored-By` must match `^Co-Authored-By: .+ <.+@.+\..+>$` — a real email-shaped address. Placeholders such as `<[EMAIL]>` seen in rendered templates/fixtures are **not** validator-valid; they are render-layer redactions of a real address.
-   - `tool=`, `model=`, and `tokens=` in `Agent-Session` are populated by `prepare-commit-msg.sh` from runtime session telemetry. Do not hand-write them: the validator rejects values that runtime telemetry contradicts or cannot corroborate.
+   - `tool=`, `model=`, `tokens=`, `agent-tokens=`, and `decisions=` in `Agent-Session` are populated by `prepare-commit-msg.sh` from runtime session telemetry. Do not hand-write them: the validator rejects values that runtime telemetry contradicts or cannot corroborate.
    - `prepare-commit-msg.sh` also appends a compliant `Co-Authored-By:` line when one is absent and an agent runtime was detected, so the failure cannot recur.
-6. **Pre-validate before committing**: run
-   ```bash
-   cp .tmp/{branch}/{task-id}_commit_msg.txt .tmp/{branch}/commit_msg.txt
-   bash context/scripts/git/prepare-commit-msg.sh .tmp/{branch}/commit_msg.txt
-   uv run python context/scripts/validators/workspace_conventions.py commit-msg .tmp/{branch}/commit_msg.txt
-   ```
-   then `git commit -F .tmp/{branch}/commit_msg.txt`. The hook-owned trailers must be injected via `prepare-commit-msg.sh`, not hand-written.
+6. **Committing via hooks**: Include `Agent-Session: agents=<role> dispatch=<human|orchestrator>` in `.tmp/{branch}/commit_msg.txt`, then run `git --no-pager commit -F .tmp/{branch}/commit_msg.txt`. Git automatically invokes `prepare-commit-msg` (to inject telemetry and `Co-Authored-By:`) followed by `commit-msg` (`workspace_conventions.py commit-msg`) — do **not** run those two scripts manually beforehand.
    
 
 ---

@@ -46,6 +46,8 @@ class ExtractionResult:
     runtime: Optional[str] = None
     error: Optional[str] = None
     watermark_updates: dict[str, Any] = field(default_factory=dict)
+    agent_tokens: Optional[dict[str, Tuple[int, int]]] = None
+    effort: Optional[str] = None
 
 
 def format_tokens(count: int) -> str:
@@ -180,6 +182,57 @@ class BaseExtractor:
         raise NotImplementedError
 
 
+_VALID_EFFORTS = frozenset({"none", "low", "medium", "high", "max"})
+_EFFORT_SUFFIX_RE = re.compile(r"-(low|medium|high|max)$")
+
+
+def _normalise_effort(raw: Any) -> Optional[str]:
+    """Return a canonical effort level if `raw` is a recognised effort string."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    return cleaned if cleaned in _VALID_EFFORTS else None
+
+
+def _extract_effort_from_model(model: Optional[str]) -> Optional[str]:
+    """Extract a trailing `-(low|medium|high|max)` effort suffix from a model id."""
+    if not isinstance(model, str):
+        return None
+    m = _EFFORT_SUFFIX_RE.search(model.strip().lower())
+    return m.group(1) if m else None
+
+
+def _extract_effort_from_transcript(db_path: str, session_id: str) -> Optional[str]:
+    """Read the latest effort suffix (e.g. 'medium') from Antigravity's transcript.jsonl."""
+    transcript_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(db_path))),
+        "brain",
+        session_id,
+        ".system_generated",
+        "logs",
+        "transcript.jsonl",
+    )
+    if not os.path.isfile(transcript_path):
+        return None
+    try:
+        with open(transcript_path, "r", encoding="utf-8", errors="ignore") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for raw in reversed(lines):
+        if '"model"' not in raw:
+            continue
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        model_val = obj.get("model")
+        effort = _extract_effort_from_model(model_val)
+        if effort:
+            return effort
+    return None
+
+
 class AntigravityExtractor(BaseExtractor):
     """Extractor for Google Antigravity / Gemini IDE SQLite conversation telemetry."""
 
@@ -298,6 +351,7 @@ class AntigravityExtractor(BaseExtractor):
             thinking_tokens=delta_thinking,
             model=effective_model,
             runtime="antigravity",
+            effort=_extract_effort_from_transcript(db_path, session_id),
             watermark_updates={
                 "session_id": session_id,
                 "last_idx": max_idx,
@@ -376,6 +430,7 @@ class CopilotExtractor(BaseExtractor):
         delta_out = 0
         delta_thinking = 0
         resolved_model = None
+        resolved_effort: Optional[str] = None
 
         try:
             with open(session_path, "r", encoding="utf-8") as f:
@@ -388,7 +443,7 @@ class CopilotExtractor(BaseExtractor):
 
                         # Recursive search for token usage metrics
                         def scan(obj: Any):
-                            nonlocal delta_in, delta_out, delta_thinking, resolved_model
+                            nonlocal delta_in, delta_out, delta_thinking, resolved_model, resolved_effort
                             if isinstance(obj, dict):
                                 if "promptTokens" in obj and isinstance(obj["promptTokens"], int):
                                     delta_in += obj["promptTokens"]
@@ -410,6 +465,10 @@ class CopilotExtractor(BaseExtractor):
                                     and not resolved_model
                                 ):
                                     resolved_model = obj["modelId"]
+                                for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+                                    eff = _normalise_effort(obj.get(effort_key))
+                                    if eff:
+                                        resolved_effort = eff
 
                                 for v in obj.values():
                                     scan(v)
@@ -430,6 +489,7 @@ class CopilotExtractor(BaseExtractor):
             thinking_tokens=delta_thinking,
             model=resolved_model or "copilot",
             runtime="copilot",
+            effort=resolved_effort or _extract_effort_from_model(resolved_model),
             watermark_updates={
                 "session_id": session_id,
                 "offset": new_offset,
@@ -491,6 +551,8 @@ class ClaudeExtractor(BaseExtractor):
 
         delta_in = 0
         delta_out = 0
+        resolved_model: Optional[str] = None
+        resolved_effort: Optional[str] = None
         new_offsets = dict(file_offsets)
 
         for fpath in jsonl_files:
@@ -503,14 +565,23 @@ class ClaudeExtractor(BaseExtractor):
                             continue
                         try:
                             entry = json.loads(line)
-                            usage = entry.get("message", {}).get("usage", {})
-                            if usage:
-                                delta_in += (
-                                    usage.get("input_tokens", 0)
-                                    + usage.get("cache_creation_input_tokens", 0)
-                                    + usage.get("cache_read_input_tokens", 0)
-                                )
-                                delta_out += usage.get("output_tokens", 0)
+                            msg_obj = entry.get("message", {}) if isinstance(entry, dict) else {}
+                            if isinstance(msg_obj, dict):
+                                if isinstance(msg_obj.get("model"), str):
+                                    resolved_model = msg_obj["model"]
+                                usage = msg_obj.get("usage", {})
+                                if usage:
+                                    delta_in += (
+                                        usage.get("input_tokens", 0)
+                                        + usage.get("cache_creation_input_tokens", 0)
+                                        + usage.get("cache_read_input_tokens", 0)
+                                    )
+                                    delta_out += usage.get("output_tokens", 0)
+                            if isinstance(entry, dict):
+                                for effort_key in ("effort", "reasoningEffort", "thinkingEffort"):
+                                    eff = _normalise_effort(entry.get(effort_key))
+                                    if eff:
+                                        resolved_effort = eff
                         except (json.JSONDecodeError, AttributeError):
                             continue
                     new_offsets[fpath] = f.tell()
@@ -520,8 +591,9 @@ class ClaudeExtractor(BaseExtractor):
         return ExtractionResult(
             tokens_in=delta_in,
             tokens_out=delta_out,
-            model="claude",
+            model=resolved_model or "claude",
             runtime="claude-code",
+            effort=resolved_effort or _extract_effort_from_model(resolved_model),
             watermark_updates={
                 "session_id": session_id,
                 "file_offsets": new_offsets,
@@ -654,6 +726,11 @@ class ClineExtractor(BaseExtractor):
         delta_out = 0
         delta_thinking = 0
         resolved_model: Optional[str] = None
+        resolved_effort: Optional[str] = None
+        for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+            eff = _normalise_effort(meta.get(effort_key))
+            if eff:
+                resolved_effort = eff
         max_idx = last_idx
 
         for idx, msg in enumerate(messages):
@@ -662,6 +739,10 @@ class ClineExtractor(BaseExtractor):
             max_idx = idx
             if not isinstance(msg, dict) or msg.get("role") != "assistant":
                 continue
+            for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+                eff = _normalise_effort(msg.get(effort_key))
+                if eff:
+                    resolved_effort = eff
             model_info = msg.get("modelInfo")
             if resolved_model is None and isinstance(model_info, dict) and model_info.get("id"):
                 resolved_model = model_info.get("id")
@@ -690,12 +771,14 @@ class ClineExtractor(BaseExtractor):
                 "reasoningTokens", 0
             )
 
+        effective_model = resolved_model or declared_model or "cline"
         return ExtractionResult(
             tokens_in=delta_in,
             tokens_out=delta_out,
             thinking_tokens=delta_thinking,
-            model=resolved_model or declared_model or "cline",
+            model=effective_model,
             runtime="cline",
+            effort=resolved_effort or _extract_effort_from_model(effective_model),
             watermark_updates={
                 "session_id": session_id,
                 "last_idx": max_idx,
@@ -866,6 +949,28 @@ def _persist_decision_watermark(
         write_watermark(decisions_wm_path, decision_watermark)
 
 
+def _format_agent_tokens(agents_csv: Optional[str], result: ExtractionResult) -> Optional[str]:
+    """Build `agent-tokens=<agent>:<in>/<out>,...` from runtime attribution or single-agent commits."""
+    if result.agent_tokens:
+        entries = [
+            f"{agent}:{format_tokens(tok_in)}/{format_tokens(tok_out)}"
+            for agent, (tok_in, tok_out) in result.agent_tokens.items()
+            if tok_in > 0 or tok_out > 0
+        ]
+        return f"agent-tokens={','.join(entries)}" if entries else None
+
+    if (result.tokens_in <= 0 and result.tokens_out <= 0) or not agents_csv:
+        return None
+
+    agents = [a.strip() for a in agents_csv.split(",") if a.strip()]
+    if len(agents) == 1:
+        return (
+            f"agent-tokens={agents[0]}:"
+            f"{format_tokens(result.tokens_in)}/{format_tokens(result.tokens_out)}"
+        )
+    return None
+
+
 def update_commit_message(
     msg_file: str,
     token_str: Optional[str],
@@ -873,6 +978,8 @@ def update_commit_message(
     model: Optional[str] = None,
     runtime: Optional[str] = None,
     decision_str: Optional[str] = None,
+    agent_tokens_str: Optional[str] = None,
+    effort: Optional[str] = None,
 ) -> bool:
     """Inject or update runtime-verified tool=/model=/tokens=/decisions= on Agent-Session.
 
@@ -903,11 +1010,17 @@ def update_commit_message(
                 lines[i] = _set_trailer_field(lines[i], "tool", tool)
             if model:
                 lines[i] = _set_trailer_field(lines[i], "model", model)
-            for key, raw_val in (("tokens", token_str), ("decisions", decision_str)):
+            if effort:
+                lines[i] = _set_trailer_field(lines[i], "effort", effort)
+            for key, raw_val in (
+                ("tokens", token_str),
+                ("agent-tokens", agent_tokens_str),
+                ("decisions", decision_str),
+            ):
                 if raw_val:
                     lines[i] = _set_trailer_field(lines[i], key, raw_val.removeprefix(f"{key}="))
-                elif re.search(rf"\b{key}=\S+", lines[i]):
-                    lines[i] = re.sub(rf"\s+{key}=\S+", "", lines[i])
+                elif re.search(rf"\b{re.escape(key)}=\S+", lines[i]):
+                    lines[i] = re.sub(rf"\s+{re.escape(key)}=\S+", "", lines[i])
             updated = True
             agent_idx = i
             break
@@ -952,18 +1065,23 @@ def main() -> None:
         sys.exit(0)
 
     if "Agent-Session:" not in content:
-        # Human commit; do nothing
+        # Human commit; warn on stderr so agent omissions are visible immediately
+        sys.stderr.write(
+            "[prepare-commit-msg] Notice: no Agent-Session: trailer found; skipped telemetry injection.\n"
+        )
         sys.exit(0)
 
     repo_root = get_git_repo_root()
     if not repo_root:
         sys.exit(0)
 
-    # Extract declared tool container from Agent-Session line
+    # Extract declared tool container and agents list from Agent-Session line
     declared_tool = None
     tool_match = re.search(r"tool=([a-zA-Z0-9_\-]+)", content)
     if tool_match:
         declared_tool = tool_match.group(1)
+    agents_match = re.search(r"agents=([a-zA-Z0-9,\-]+)", content)
+    declared_agents = agents_match.group(1) if agents_match else None
 
     extractor = select_extractor(declared_tool, repo_root)
     watermark_file = get_watermark_path(repo_root, extractor.name)
@@ -983,10 +1101,11 @@ def main() -> None:
         _persist_decision_watermark(repo_root, decision_str, decision_watermark)
         sys.exit(0)
 
-    # Populate runtime-verified tool=, model=, and (when consumed) tokens=.
+    # Populate runtime-verified tool=, model=, and (when consumed) tokens= / agent-tokens=.
     token_str = None
     if result.tokens_in > 0 or result.tokens_out > 0:
         token_str = f"tokens={format_tokens(result.tokens_in)}/{format_tokens(result.tokens_out)}"
+    agent_tokens_str = _format_agent_tokens(declared_agents, result)
 
     update_commit_message(
         msg_file,
@@ -995,6 +1114,8 @@ def main() -> None:
         model=short_model(result.model),
         runtime=extractor.name,
         decision_str=decision_str,
+        agent_tokens_str=agent_tokens_str,
+        effort=result.effort,
     )
 
     # Persist watermark updates for next commit
