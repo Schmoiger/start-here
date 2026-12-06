@@ -24,9 +24,12 @@ def _extract_cline_model_mappings(repo_root: Path) -> str:
         mappings: list[str] = []
         for tier_name, tier_data in tiers.items():
             providers = tier_data.get("providers", {})
+            tier_effort = tier_data.get("effort")
             for provider_name, provider in providers.items():
                 alias = provider.get("runtime-alias") or provider.get("runtime_alias", "unknown")
-                mappings.append(f"- `{tier_name}` ({provider_name}) -> `{alias}`")
+                effort = provider.get("effort") or tier_effort
+                suffix = f" (effort: {effort})" if effort else ""
+                mappings.append(f"- `{tier_name}` ({provider_name}) -> `{alias}`{suffix}")
 
         if mappings:
             return "\n".join(mappings)

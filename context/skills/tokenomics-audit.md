@@ -44,7 +44,7 @@ Evaluate agent executions through six core lenses:
 - **Gate bounces**: Did deliverables fail tech-lead or test gates, requiring multi-turn corrective loops?
 
 ### 4. Model Tiering & Sizing Economics
-- **Intent vs capability**: Using `context/models.yaml`, check whether tasks assigned to `large` (e.g. Opus / Gemini Ultra) could have been executed equally well on `medium` (Sonnet / Gemini Pro) or `small` (Haiku / Gemini Flash).
+- **Intent vs capability**: Using `context/models.yaml`, check whether tasks assigned to `max`/`large` (e.g. Opus / Gemini Neon or Hydrogen high) could have been executed equally well on `medium` (Sonnet / Gemini Hydrogen medium) or `small` (Haiku / Gemini Hydrogen low).
 - **Over-provisioning**: Were simple smoke checks, UI tests, or command runners dispatched with expensive reasoning models?
 - **Under-provisioning**: Were delicate architectural decompositions dispatched to models without sufficient reasoning depth, triggering rework?
 
