@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-_script_path = Path(__file__).resolve().parent.parent / "prepare-commit-msg.py"
+_script_path = Path(__file__).resolve().parent.parent / "git" / "prepare-commit-msg.py"
 _spec = importlib.util.spec_from_file_location("prepare_commit_msg", _script_path)
 _mod = importlib.util.module_from_spec(_spec)
 import sys

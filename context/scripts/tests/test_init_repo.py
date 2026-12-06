@@ -72,7 +72,8 @@ tiers:
 """,
         encoding="utf-8",
     )
-    (context_dir / "scripts" / "pre-commit-config-template.yaml").write_text(
+    (context_dir / "scripts" / "hooks").mkdir(parents=True, exist_ok=True)
+    (context_dir / "scripts" / "hooks" / "pre-commit-config-template.yaml").write_text(
         "repos: []\n",
         encoding="utf-8",
     )

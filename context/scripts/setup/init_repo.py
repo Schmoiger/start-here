@@ -1085,7 +1085,7 @@ def _sync_dependencies(repo_root: Path) -> None:
 
 def _setup_hooks_and_artefacts(repo_root: Path, *, is_fresh_init: bool) -> None:
     """Install pre-commit config/hooks, verify executable hooks, and prepare artefacts."""
-    template_cfg = repo_root / "context" / "scripts" / "pre-commit-config-template.yaml"
+    template_cfg = repo_root / "context" / "scripts" / "hooks" / "pre-commit-config-template.yaml"
     if template_cfg.is_file():
         shutil.copyfile(template_cfg, repo_root / ".pre-commit-config.yaml")
         _log_success("Installed .pre-commit-config.yaml from template")

@@ -25,6 +25,7 @@
 | B-010 | high | fixed | Workflow | After open questions have been answered, docs should be updated with answers and confidence band improved |
 | B-011 | high | fixed | Tooling | Git output (e.g. reviewing commits) pages across more than one screen; shell hangs waiting for input to show the next page |
 | B-012 | low | fixed | Workspace conventions | Ephemeral scratch files accumulate in `.tmp/` root without branch isolation or post-PR cleanup |
+| B-013 | low | fixed | Scripts layout | Loose git/PR scripts and pre-commit template sit in `context/scripts/` root instead of `context/scripts/git/` and `context/scripts/hooks/` |
 
 ---
 
@@ -279,6 +280,26 @@ Scratch files (commit message drafts, PR bodies, test output redirects) were wri
 - [x] Skills, rules, and Cline core rule reference `.tmp/{branch}/`
 - [x] `context/scripts/cleanup_tmp.sh` removes `.tmp/{branch}/` cleanly
 - [x] `context/skills/agent-workflows.md` §2 Pull Requests invokes `cleanup_tmp.sh` post-PR
+
+---
+
+## B-013: Loose git/PR scripts sit in `context/scripts/` root
+
+#### Symptom
+
+Six standalone files (`prepare-commit-msg.py`, `prepare-commit-msg.sh`, `pr_metrics.py`, `archive_build_artefacts.sh`, `cleanup_tmp.sh`, and `pre-commit-config-template.yaml`) sat directly in `context/scripts/` root rather than under organised subfolders.
+
+#### Fix
+
+- Moved `prepare-commit-msg.py`, `prepare-commit-msg.sh`, `pr_metrics.py`, `archive_build_artefacts.sh`, and `cleanup_tmp.sh` into `context/scripts/git/` (with `__init__.py`).
+- Moved `pre-commit-config-template.yaml` into `context/scripts/hooks/`.
+- Updated all imports, symlinks (`.git/hooks/prepare-commit-msg*`), `init_repo.py`, `workspace_conventions.py`, unit tests, rules, skills, standards, and framework docs.
+
+#### Acceptance Criteria
+
+- [x] `context/scripts/` root contains only `README.md`, `__init__.py`, and domain subfolders
+- [x] All references, symlinks, and adapter projections updated (`adapter_drift.py` ✅)
+- [x] Full `context/scripts/tests/` suite green
 
 ---
 

@@ -2,7 +2,7 @@
 #
 # DEPLOYMENT
 # ----------
-# 1. Copy this file to the project root: cp context/scripts/pre-commit-config-template.yaml .pre-commit-config.yaml
+# 1. Copy this file to the project root: cp context/scripts/hooks/pre-commit-config-template.yaml .pre-commit-config.yaml
 # 2. Install pre-commit: uv add --dev pre-commit
 # 3. Install hooks: uv run pre-commit install && uv run pre-commit install --hook-type commit-msg
 # 4. Run against all files (first time): uv run pre-commit run --all-files

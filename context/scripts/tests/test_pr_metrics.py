@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from context.scripts.pr_metrics import (
+from context.scripts.git.pr_metrics import (
     aggregate_agent_sessions,
     parse_token_count,
     render_models_and_tokens_section,

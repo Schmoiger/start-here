@@ -101,7 +101,7 @@ Not all framework files carry equal authority. Some define behaviour; others pro
 | Authoritative source | `context/workflows/agents-md.yaml` (AGENTS.md content source), `context/agents/*.md`, `context/workflows/*.yaml` (phase DAGs), `context/rules/*.mdc`, `context/standards/*.md`, `context/skills/*.md`, `context/templates/*.md`, `context/persona/*.md`, `context/models.yaml` | These define how the framework behaves. Edit these to change it. |
 | Derived projection | `AGENTS.md`, `CLAUDE.md`, `CLINE.md`, `GEMINI.md`, `.agents/skills/`, `.clinerules/`, `.cline/skills/`, `.github/prompts/`, `.openai/` | These surface framework information in runtime-friendly form. Never hand-edit; regenerate from source. |
 | Operator guidance | `context/docs/*.md`, `README.md` | These explain how to use, extend, or evaluate the framework. |
-| Enforcement | `context/scripts/validators/*`, `context/scripts/prepare-commit-msg.*` | These keep the repository aligned with the design. |
+| Enforcement | `context/scripts/validators/*`, `context/scripts/git/prepare-commit-msg.*` | These keep the repository aligned with the design. |
 
 The principle: change the authoritative source, let derived projections follow. Contributors should be able to look at any file and know whether it is the right place to make a change or whether the real change needs to happen upstream.
 
@@ -1242,7 +1242,7 @@ Validators defined in `context/scripts/validators/` become active pre-commit gat
 
 1. **Deploy Configuration**: Copy the template to the project root:
    ```bash
-   cp context/scripts/pre-commit-config-template.yaml .pre-commit-config.yaml
+   cp context/scripts/hooks/pre-commit-config-template.yaml .pre-commit-config.yaml
    ```
 
 2. **Install Hooks**: Add `pre-commit` as a dev dependency and install both git lifecycle hooks:
@@ -1263,7 +1263,7 @@ Hook activation is a mandatory step in the project bootstrap sequence (`context/
 
 ### `prepare-commit-msg` hook (agent tokens on commits)
 
-Files: `context/scripts/prepare-commit-msg.sh` (wrapper that runs `uv run python …/prepare-commit-msg.py`) and `context/scripts/prepare-commit-msg.py` (implementation).
+Files: `context/scripts/git/prepare-commit-msg.sh` (wrapper that runs `uv run python …/prepare-commit-msg.py`) and `context/scripts/git/prepare-commit-msg.py` (implementation).
 
 Git calls `prepare-commit-msg` with the path to the commit message draft. The Python script only augments commits that already contain an `Agent-Session:` line (see `context/templates/commit-message-template.md`); if that trailer is absent, it assumes a human-only commit and exits without writing.
 

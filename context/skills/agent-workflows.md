@@ -32,13 +32,13 @@ When committing on behalf of an agent (or yourself), verify the message:
 
 ## 2. Pull Requests
 
-Before creating a PR, archive completed branch build artefacts with `bash context/scripts/archive_build_artefacts.sh` (commit any `git mv` archive moves, noting any `[WARN]` missing artefacts). Then use `context/templates/pr-description-template.md` and compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
+Before creating a PR, archive completed branch build artefacts with `bash context/scripts/git/archive_build_artefacts.sh` (commit any `git mv` archive moves, noting any `[WARN]` missing artefacts). Then use `context/templates/pr-description-template.md` and compute the Agent Metrics section by parsing Agent-Session lines from all commits on the branch:
 
 ```bash
 git log main..HEAD --format='%b' | grep '^Agent-Session:'
 ```
 
-Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`. After `gh pr create` succeeds, update `### Models & Tokens` with any uncommitted/PR-creation runtime token delta via `uv run python context/scripts/pr_metrics.py --pr <number>`, then prune `.tmp/{branch}/` with `bash context/scripts/cleanup_tmp.sh`.
+Group those `Agent-Session:` lines by `(tool, model)` to populate `### Models & Tokens` (summing `Commits`, `Tokens (in)`, `Tokens (out)`, and optional `decisions=` calls and `$USD` spend), and aggregate across all commits for `### Efficiency` and `### Autonomy`. After `gh pr create` succeeds, update `### Models & Tokens` with any uncommitted/PR-creation runtime token delta via `uv run python context/scripts/git/pr_metrics.py --pr <number>`, then prune `.tmp/{branch}/` with `bash context/scripts/git/cleanup_tmp.sh`.
 
 ---
 

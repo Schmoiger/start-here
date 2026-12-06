@@ -81,7 +81,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
 
 **Framework Docs**: [reference](docs/agentic-framework-reference.md) · [framework](docs/agentic-framework.md) · [rhythm](docs/rhythm-of-delivery.md)
 
-**Scripts**: [validators](scripts/validators/README.md) · [generators](scripts/generators/generate_adapters.py) · [decisions](scripts/decisions/decide.py) · [commit-msg](scripts/prepare-commit-msg.py) · [tests](scripts/tests/README.md)
+**Scripts**: [inventory](scripts/README.md) · [validators](scripts/validators/README.md) · [generators](scripts/generators/generate_adapters.py) · [decisions](scripts/decisions/decide.py) · [git](scripts/git/prepare-commit-msg.py) · [tests](scripts/tests/README.md)
 
 **Model Profiles**: [models](models.yaml)
 
@@ -237,7 +237,7 @@ The orchestrator consults this index when constructing a task prompt, references
 
 **Scripts** (`scripts/`):
 
-- `prepare-commit-msg.py` / `.sh`: Git hook — extracts and injects session token usage across Claude Code, Google Antigravity, GitHub Copilot, and Codex, plus `Sys1` decision rollups (`decisions=<calls>/<in>/<out>/$<usd>[/degraded]`) from `decision-log.jsonl`, into the `Agent-Session:` commit trailer
+- Git (`git/`): `prepare-commit-msg.py` / `.sh` (git hook extracting session token usage and `Sys1` decision rollups into `Agent-Session:`), `pr_metrics.py`, `archive_build_artefacts.sh`, and `cleanup_tmp.sh`
 - Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter`, `typesafe`, `local`, `noop`), and 7 co-located 1:1 gate-and-rubric pairs (`gates/`):
   - `gates/prune.py` + `gates/prune-rubric.yaml` (JIT context pruning)
   - `gates/fitness.py` + `gates/fitness-rubric.yaml` (`small-task` pre-flight fitness screening)
@@ -472,7 +472,7 @@ git push origin main
 
 ### Runtime Telemetry & Session Token Tracking
 
-The framework tracks cumulative token consumption directly from the underlying AI development runtimes and injects incremental deltas into the `Agent-Session:` git trailer at commit time via `.git/hooks/prepare-commit-msg` (delegating to `context/scripts/prepare-commit-msg.py`).
+The framework tracks cumulative token consumption directly from the underlying AI development runtimes and injects incremental deltas into the `Agent-Session:` git trailer at commit time via `.git/hooks/prepare-commit-msg` (delegating to `context/scripts/git/prepare-commit-msg.py`).
 
 #### Multi-Runtime Comparison Matrix
 
@@ -491,7 +491,7 @@ System-One (`Sys1`) calls executed through `context/scripts/decisions/decide.py`
 
 - **Required fields (14)**: `ts`, `branch`, `task-id`, `workflow`, `gate`, `provider`, `model`, `tokens-in`, `tokens-out`, `spend-usd`, `latency-ms`, `confidence`, `http-status`, `outcome` (`short-circuit`, `narrow`, `escalate`, `pass`, `block`, `degraded`).
 - **Optional fault fields**: `fault-code`, `error` (secrets redacted) on `degraded` records (`confidence` may be `null` only when `outcome` is `degraded`).
-- **Commit trailer rollup**: At commit time, `context/scripts/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` (`byte_offset`, `file_size`) and appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0` (omitting `decisions=` when `calls == 0`).
+- **Commit trailer rollup**: At commit time, `context/scripts/git/prepare-commit-msg.py` tracks `.git/.decisions-watermark.json` (`byte_offset`, `file_size`) and appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` to the `Agent-Session:` trailer whenever `calls > 0` (omitting `decisions=` when `calls == 0`).
 
 ### Design Principles
 

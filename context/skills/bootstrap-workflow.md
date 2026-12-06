@@ -91,7 +91,7 @@ To enforce repository rules and invariants automatically at commit time, the age
 
 1. Copy the pre-commit configuration template to the repository root:
    ```bash
-   cp context/scripts/pre-commit-config-template.yaml .pre-commit-config.yaml
+   cp context/scripts/hooks/pre-commit-config-template.yaml .pre-commit-config.yaml
    ```
 
 2. Ensure `pre-commit` is available as a development dependency:

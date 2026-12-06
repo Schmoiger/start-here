@@ -4,7 +4,7 @@
 # ///
 """Aggregate PR Agent Metrics (`### Models & Tokens`) including uncommitted runtime deltas.
 
-Reuses `context/scripts/prepare-commit-msg.py`'s runtime telemetry extractors
+Reuses `context/scripts/git/prepare-commit-msg.py`'s runtime telemetry extractors
 and watermark state to roll up committed `Agent-Session:` trailers plus any
 tokens / Sys1 decisions spent after the final commit (e.g. during PR prep),
 and optionally updates an existing GitHub PR description via `gh pr edit`.
@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 _PREPARE_COMMIT_MSG_PATH = Path(__file__).resolve().parent / "prepare-commit-msg.py"
 
 
