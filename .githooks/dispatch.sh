@@ -61,7 +61,7 @@ if [[ "$HOOK_EVENT" == "prepare-commit-msg" ]]; then
         HOOK_SCRIPTS+=("$hook")
       fi
     fi
-  done < <(find . -mindepth 2 -maxdepth 3 -type f -name "prepare-commit-msg.sh" \
+  done < <(find . -mindepth 2 -maxdepth 4 -type f -name "prepare-commit-msg.sh" \
     -not -path "./.git/*" -not -path "./.githooks/*" -not -path "./node_modules/*" -not -path "./.venv/*" 2>/dev/null || true)
 fi
 

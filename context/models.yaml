@@ -2,14 +2,14 @@
 # Canonical mapping of abstract intent tiers to provider model families and runtime telemetry sources.
 # Models are pinned to unversioned family classes; precise versions are resolved at runtime by platform adapters.
 
-last_updated: "2026-12-02"
+last_updated: "2026-12-06"
 
 # -----------------------------------------------------------------------------
 # Runtime Resolution Strategy
 # -----------------------------------------------------------------------------
 # Rule: Do NOT hardcode transient point-in-time model versions (e.g. 2.5, 3.5) in agent definitions or this LUT.
-# Agents declare abstract intent tiers ('decision', 'small', 'medium', 'large').
-# Runtimes and platform adapters resolve family aliases to the active environment's latest production version.
+# Agents declare abstract intent tiers ('decision', 'small', 'medium', 'large', 'max').
+# Runtimes and platform adapters resolve family aliases and effort levels to the active environment's latest production version.
 resolution_strategy:
   mode: "runtime_adapter_resolution"
   description: "Platform adapters resolve unversioned family aliases to the runtime environment's active production models."
@@ -23,6 +23,7 @@ tiers:
     name: "Decision (Structured / Typed / Instant)"
     description: "Fast structured decision model for routing, classification, and decision points — returns a typed, predictable answer rather than generated prose."
     cost_tier: "low"
+    effort: "none"
     token_budget_guideline: "Sys1 input payload <= 1,000 tokens (max-input-tokens: 700 on Phase 1 rubrics) with max-output-tokens: 1000 headroom for routed reasoning models (typesafe/jev-router)"
     typical_tasks:
       - Request/model routing and agent tool-call gating
@@ -90,6 +91,8 @@ tiers:
     name: "Small (Lightweight / Fast / High-Throughput)"
     description: "Fast, economical model for focused mechanical execution, browser tests, command execution, and light refactoring."
     cost_tier: "low"
+    effort: "low"
+    max_task_tokens: 80000
     token_budget_guideline: "up to 80k tokens per task"
     typical_tasks:
       - Browser UI testing (@ui-tester)
@@ -99,15 +102,15 @@ tiers:
       anthropic:
         family: "haiku"
         runtime_alias: "claude-haiku"
-        resolution: "Active production Haiku class (e.g. Haiku 3.5+)"
+        resolution: "Active production Haiku class at low effort"
       google:
-        family: "flash"
-        runtime_alias: "gemini-flash"
-        resolution: "Active production Flash class (e.g. Gemini 3.8 Flash, Flash-Lite/Low)"
+        family: "hydrogen"
+        runtime_alias: "gemini-hydrogen"
+        resolution: "Active production Hydrogen class at low effort — fast, economical execution for mechanical tasks"
       openai:
         family: "mini"
         runtime_alias: "gpt-mini"
-        resolution: "Active production Mini class (e.g. GPT-4o-mini, o3-mini-low)"
+        resolution: "Active production Mini class at low effort"
       openrouter:
         family: "auto"
         runtime_alias: "openrouter-auto"
@@ -121,6 +124,8 @@ tiers:
     name: "Medium (Standard / Workhorse / Balanced)"
     description: "Balanced reasoning, code generation accuracy, and contextual precision for core engineering tasks."
     cost_tier: "medium"
+    effort: "medium"
+    max_task_tokens: 200000
     token_budget_guideline: "up to 200k tokens per task"
     typical_tasks:
       - UI and visual design, design systems, and mockups (@ui-designer)
@@ -135,24 +140,26 @@ tiers:
       anthropic:
         family: "sonnet"
         runtime_alias: "claude-sonnet"
-        resolution: "Active production Sonnet class (e.g. Sonnet 3.7+)"
+        resolution: "Active production Sonnet class at medium effort"
       google:
         family: "hydrogen"
         runtime_alias: "gemini-hydrogen"
-        resolution: "Active production Hydrogen class — balanced workhorse reasoning for core engineering tasks (e.g. Gemini Hydrogen)"
+        resolution: "Active production Hydrogen class at medium effort — balanced workhorse reasoning for core engineering tasks"
       openai:
         family: "standard"
         runtime_alias: "gpt-standard"
-        resolution: "Active production standard flagship class (e.g. GPT-4o, GPT-4.5)"
+        resolution: "Active production standard flagship class at medium effort"
       deepseek:
         family: "flash"
         runtime_alias: "deepseek-flash-latest"
-        resolution: "Active production DeepSeek flash class (e.g. V4)"
+        resolution: "Active production DeepSeek flash class"
 
   large:
-    name: "Large (Pro / Advanced Engineering / Orchestration)"
-    description: "Provider pro-tier models for complex engineering, architecture, orchestration, and synthesis — top-of-class standard reasoning without extended-thinking mode."
-    cost_tier: "high"
+    name: "Large (Advanced Engineering / Orchestration)"
+    description: "High-effort workhorse models for complex engineering, architecture, orchestration, and synthesis."
+    cost_tier: "medium-high"
+    effort: "high"
+    max_task_tokens: 600000
     token_budget_guideline: "up to 600k tokens per task"
     typical_tasks:
       - Central multi-agent workflow coordination (@orchestrator)
@@ -163,45 +170,47 @@ tiers:
       - Agent-facing harness ownership and retrospective measurement (@harness-analyst)
     providers:
       anthropic:
-        family: "opus"
-        runtime_alias: "claude-opus"
-        resolution: "Active production Opus class (e.g. Opus 4.x)"
+        family: "sonnet"
+        runtime_alias: "claude-sonnet"
+        resolution: "Active production Sonnet class at high effort"
       google:
-        family: "neon"
-        runtime_alias: "gemini-neon"
-        resolution: "Active production Neon class — high-capability engineering and orchestration tier without extended-thinking mode (e.g. Gemini Neon)"
+        family: "hydrogen"
+        runtime_alias: "gemini-hydrogen"
+        resolution: "Active production Hydrogen class at high effort — high-capability engineering and orchestration"
       openai:
-        family: "reasoning"
-        runtime_alias: "o-series"
-        resolution: "Active production reasoning class (e.g. o1, o3, o4)"
+        family: "standard"
+        runtime_alias: "gpt-standard"
+        resolution: "Active production standard flagship class at high effort"
 
-  thinking:
-    name: "Thinking (Extended Reasoning / Deep Meta-Cognition)"
-    description: "Maximum reasoning capacity via extended-thinking mode and meta-coordination for highest-ambiguity, system-level, or long-horizon tasks beyond the large tier."
+  max:
+    name: "Max (Frontier Reasoning / Deep Meta-Cognition)"
+    description: "Frontier-class reasoning for highest-ambiguity, system-level, or long-horizon tasks beyond the large tier (explicit opt-in)."
     cost_tier: "high"
+    effort: "medium"
+    max_task_tokens: 1000000
     token_budget_guideline: "up to 1M tokens per task"
     typical_tasks:
-      - Extended-thinking analysis of high-ambiguity system-level problems
+      - Deep analysis of high-ambiguity system-level problems
       - Multi-session root-cause diagnosis across runtime telemetry and distributed systems
-      - Open-ended research, planning, and meta-coordination where depth outweighs latency
+      - Open-ended research, planning, and meta-coordination where depth outweighs cost
       - Deep decomposition of novel or underspecified problem spaces
     providers:
       anthropic:
-        family: "opus-thinking"
-        runtime_alias: "claude-thinking"
-        resolution: "Active production Opus extended-thinking class (e.g. Opus Thinking)"
+        family: "opus"
+        runtime_alias: "claude-opus"
+        resolution: "Active production Opus frontier class at medium effort"
       google:
-        family: "pro-thinking"
-        runtime_alias: "gemini-pro-thinking"
-        resolution: "Active production Gemini Pro deep-thinking class (e.g. Gemini Pro Thinking)"
+        family: "neon"
+        runtime_alias: "gemini-neon"
+        resolution: "Active production Neon frontier class at medium effort"
       openai:
-        family: "reasoning-high"
-        runtime_alias: "o-series-high"
-        resolution: "Active production maximum reasoning-effort class (e.g. o-series at high effort)"
+        family: "reasoning"
+        runtime_alias: "o-series"
+        resolution: "Active production reasoning class at medium effort"
       deepseek:
         family: "reasoner"
         runtime_alias: "deepseek-reasoner"
-        resolution: "Active production DeepSeek reasoning class (e.g. R1, R1.1)"
+        resolution: "Active production DeepSeek reasoning class"
 
 # -----------------------------------------------------------------------------
 # Runtime Telemetry & Observation Sources

@@ -21,8 +21,10 @@ def _extract_model_mappings(repo_root: Path, provider_name: str) -> str:
             providers = tier_data.get("providers", {})
             provider = providers.get(provider_name)
             if provider:
-                alias = provider.get("runtime_alias", "unknown")
-                mappings.append(f"- `{tier_name}` -> `{alias}`")
+                alias = provider.get("runtime-alias") or provider.get("runtime_alias", "unknown")
+                effort = provider.get("effort") or tier_data.get("effort")
+                suffix = f" (effort: {effort})" if effort else ""
+                mappings.append(f"- `{tier_name}` -> `{alias}`{suffix}")
 
         if mappings:
             return "\n".join(mappings)

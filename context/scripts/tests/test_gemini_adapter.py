@@ -102,17 +102,19 @@ class TestGeminiAdapter(unittest.TestCase):
             tier_name: (
                 tiers[tier_name]["providers"]["google"]["family"],
                 tiers[tier_name]["providers"]["google"]["runtime_alias"],
+                tiers[tier_name].get("effort"),
             )
-            for tier_name in ("small", "medium", "large")
+            for tier_name in ("small", "medium", "large", "max")
         }
 
-        # Then small, medium, and large tiers map to flash, hydrogen, and neon
+        # Then small/medium/large map to hydrogen (low/medium/high) and max maps to neon (medium)
         self.assertEqual(
             actual_google_tiers,
             {
-                "small": ("flash", "gemini-flash"),
-                "medium": ("hydrogen", "gemini-hydrogen"),
-                "large": ("neon", "gemini-neon"),
+                "small": ("hydrogen", "gemini-hydrogen", "low"),
+                "medium": ("hydrogen", "gemini-hydrogen", "medium"),
+                "large": ("hydrogen", "gemini-hydrogen", "high"),
+                "max": ("neon", "gemini-neon", "medium"),
             },
         )
 
@@ -141,15 +143,21 @@ class TestGeminiAdapter(unittest.TestCase):
         self.assertIn("@AGENTS.md", gemini_content)
         self.assertIn("## Model Mappings", gemini_content)
 
-        projected_tiers = dict(
-            re.findall(r"^- `(\w+)` -> `([^`]+)`$", gemini_content, flags=re.MULTILINE)
-        )
+        projected_tiers = {
+            tier: (alias, effort)
+            for tier, alias, effort in re.findall(
+                r"^- `(\w+)` -> `([^`]+)` \(effort: (\w+)\)$",
+                gemini_content,
+                flags=re.MULTILINE,
+            )
+        }
         self.assertEqual(
-            {tier: projected_tiers.get(tier) for tier in ("small", "medium", "large")},
+            {tier: projected_tiers.get(tier) for tier in ("small", "medium", "large", "max")},
             {
-                "small": "gemini-flash",
-                "medium": "gemini-hydrogen",
-                "large": "gemini-neon",
+                "small": ("gemini-hydrogen", "low"),
+                "medium": ("gemini-hydrogen", "medium"),
+                "large": ("gemini-hydrogen", "high"),
+                "max": ("gemini-neon", "medium"),
             },
         )
         self.assertNotIn("- `medium` -> `gemini-pro`", gemini_content)
