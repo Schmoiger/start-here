@@ -261,11 +261,13 @@ def _run_init(
     args: list[str],
     *,
     env_overrides: dict[str, str] | None = None,
+    stdin_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", str(workspace / "init.sh"), *args],
         cwd=workspace,
         env=_clean_env(env_overrides, stub_bin=workspace / ".test-bin"),
+        input=stdin_text,
         capture_output=True,
         text=True,
         timeout=30,
@@ -543,3 +545,75 @@ def test_init_subrepo_prune_should_remove_typst_directory_when_invoked(tmp_path:
     # Then init.sh succeeds and removes typst/
     assert result.returncode == 0, result.stderr
     assert not typst_dir.exists()
+
+
+def test_init_fallback_should_abort_without_pulling_when_user_declines(tmp_path: Path) -> None:
+    # Given an older context/ subrepo missing context/scripts/setup/init_repo.py
+    workspace = _create_isolated_workspace(tmp_path)
+    (workspace / "context" / "scripts" / "setup" / "init_repo.py").unlink()
+    (workspace / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    pull_log = workspace / ".subrepo-pull.log"
+    git_subrepo_stub = workspace / ".test-bin" / "git-subrepo"
+    git_subrepo_stub.write_text(
+        f'#!/usr/bin/env bash\necho "$@" >> "{pull_log}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    git_subrepo_stub.chmod(0o755)
+
+    # When running init.sh and declining the context/ pull prompt
+    result = _run_init(workspace, ["--help"], stdin_text="n\n")
+
+    # Then init.sh exits non-zero with guidance and does not invoke git subrepo pull
+    assert result.returncode != 0
+    assert "Skipped pulling context/" in result.stderr
+    assert not pull_log.exists()
+
+
+def test_init_fallback_should_reject_dirty_working_tree_when_user_accepts_pull(
+    tmp_path: Path,
+) -> None:
+    # Given an older context/ subrepo missing init_repo.py in a dirty working tree
+    workspace = _create_isolated_workspace(tmp_path)
+    (workspace / "context" / "scripts" / "setup" / "init_repo.py").unlink()
+    (workspace / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+
+    # When running init.sh and accepting the context/ pull prompt with uncommitted files
+    result = _run_init(workspace, ["--help"], stdin_text="y\n")
+
+    # Then init.sh aborts with a clear dirty-working-tree error
+    assert result.returncode != 0
+    assert "Working tree has uncommitted changes" in result.stderr
+
+
+def test_init_fallback_should_pull_context_subrepo_when_clean_and_user_accepts(
+    tmp_path: Path,
+) -> None:
+    # Given a clean repo with an older context/ subrepo missing init_repo.py
+    workspace = _create_isolated_workspace(tmp_path)
+    init_repo_path = workspace / "context" / "scripts" / "setup" / "init_repo.py"
+    init_repo_path.unlink()
+    (workspace / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    (workspace / ".gitignore").write_text(".test-bin/\n.subrepo-pull.log\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=workspace, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "initial"], cwd=workspace, check=True)
+
+    pull_log = workspace / ".subrepo-pull.log"
+    git_subrepo_stub = workspace / ".test-bin" / "git-subrepo"
+    git_subrepo_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$@" >> "{pull_log}"\n'
+        'if [[ "$1" == "pull" && "$2" == "context" ]]; then\n'
+        f'  cp "{INIT_REPO_SCRIPT}" "{init_repo_path}"\n'
+        "fi\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    git_subrepo_stub.chmod(0o755)
+
+    # When running init.sh --help and accepting the context/ pull prompt
+    result = _run_init(workspace, ["--help"], stdin_text="y\n")
+
+    # Then init.sh pulls context/ and delegates cleanly to init_repo.py
+    assert result.returncode == 0, result.stderr
+    assert "pull context" in pull_log.read_text(encoding="utf-8")
+    assert "--project" in result.stdout
