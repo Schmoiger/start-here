@@ -374,9 +374,13 @@ git commit -m "chore(infra): import standards via git-subrepo and compile projec
 
 ##### Pulling Upstream Updates
 
-When standards, rules, or agent definitions are updated in `agents-framework`, pull changes into your downstream repository:
+When standards, rules, or agent definitions are updated in `agents-framework`, pull changes into your downstream repository using `./init.sh -s d` (which checks for a clean working tree, pulls configured subrepos, and regenerates runtime adapter projections) or manually:
 
 ```bash
+# Automated downstream sync + adapter regeneration
+./init.sh -s d context
+
+# Or manually:
 # 1. Pull upstream changes into context/
 git subrepo pull context
 
@@ -393,9 +397,13 @@ git commit -m "chore(standards): update canonical context and regenerate adapter
 
 ##### Pushing Improvements Back Upstream
 
-If your project enhances or fixes a standard, rule, or agent prompt inside `context/`, you can push the improvement back to the upstream `standards` branch:
+If your project enhances or fixes a standard, rule, or agent prompt inside `context/`, push the improvement back to the upstream `standards` branch using `./init.sh -s u` (which verifies a clean working tree, `adapter_drift.py`, and `context/scripts/tests` before pushing) or manually:
 
 ```bash
+# Automated gated upstream push
+./init.sh -s u context
+
+# Or manually:
 # 1. Ensure tests and drift checks pass
 uv run python context/scripts/validators/adapter_drift.py
 uv run pytest context/scripts/tests -v
@@ -718,14 +726,14 @@ graph LR
 
 ### Repo initialisation
 
-New repos created by GitHub copy the `start-here` template during initialisation. Run `./init.sh` to configure runtimes, `Sys1` decision settings, subrepos, and hooks.
+New repos created from the `start-here` template run `./init.sh`, a 20-line bootstrap shim that verifies `uv`, clones `context/` via `git-subrepo` if missing, and delegates all arguments to `context/scripts/setup/init_repo.py`. Running `./init.sh` interactively in an existing repository (`.agent-targets` or `.gitrepo` present) prompts to refresh downstream subrepos, push local `context/` changes upstream, or reconfigure settings.
 
-- **`.env` keys**: Copy `.env.template` to `.env` and populate `OPENROUTER_API_KEY` when using `openrouter` as the `Sys1` decision engine (`env_loader.py` and `init.sh` read repo-root `.env` directly when `direnv` is not active).
-- **`init.sh` flags**: `--decision-engine <openrouter|typesafe|local|off>`, `--decision-mode <system-one|off>`, and `--offline-ok` (keeps `decision-mode=system-one` in `-y` mode when `decide.py preflight` fails offline).
+- **`.env` keys & derived pre-flight**: Copy `.env.template` to `.env` and populate required keys (for example `OPENROUTER_API_KEY` when `openrouter` is active). `init_repo.py` derives credential checks dynamically from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json`, then invokes `decide.py preflight` when `system-one` is active to display rich status metadata (such as OpenRouter remaining balance) and surface errors verbatim as warnings without mutating `.agent-targets`.
+- **Hierarchical CLI flags**: `-p`/`--project` (`name|n`, `desc|d`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime`, `-u`/`--git-remote`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), and `-n`/`--dry-run`.
 - **`.agent-targets` (`kebab-case`)**: Stores `runtimes=...`, `decision-engine=...`, and `decision-mode=...` (legacy bare lines continue to parse as `runtimes=<line>` with `decision-mode=off`).
 - **Four-level `decision-mode` precedence**: `1)` `--decision-mode` / `--provider` CLI flags or `DECISION_MODE` / `DECISION_ENGINE` environment variables; `2)` `Decision-Mode:` in `artefacts/build/tasks-{branch}.md` or `**Decision-Mode**:` in `artefacts/build/HANDOFF.md`; `3)` `decision-mode=` and `decision-engine=` in `.agent-targets`; `4)` safe fallback `off` (`provider=noop`).
 
-To reinitialise an existing repo, follow the instructions for [downstream synchronisation](#downstream-synchronisation).
+To sync subrepos non-interactively in an existing repo, run `./init.sh -s d` (pull downstream and regenerate adapters) or `./init.sh -s u` (run drift and test checks before pushing upstream). See [downstream synchronisation](#downstream-synchronisation) for manual steps.
 
 
 ### CLI Usage (`generate_adapters.py`)

@@ -76,7 +76,14 @@ System-One (`Sys1`) calibrated decision engine, mode resolver, providers, teleme
 
 | Script | Purpose |
 | :--- | :--- |
+| `init_repo.py` | Pure-Python repository initialiser, subrepo synchroniser, and refresh utility invoked by the 20-line root `init.sh` bootstrap shim (`exec uv run python context/scripts/setup/init_repo.py "$@"`). |
 | `install_system_deps.py` | Probes and installs external binaries declared under `[tool.agent-harness.system-dependencies]` in `pyproject.toml` (e.g. `ctags`, `ast-grep`). |
+
+**`init_repo.py` CLI and behaviour:**
+
+- **Hierarchical flags**: `-p`/`--project` (`name|n <name>`, `desc|d <desc>`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime` (`all` or comma-separated `gemini,claude,cline,github,openai`), `-u`/`--git-remote <url>`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), `-n`/`--dry-run` (prints planned actions and runs read-only checks without mutating disk), and `-h`/`--help`.
+- **Derived API pre-flight**: Discovers required credentials from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json` (if present). When `system-one` is active, runs `decide.py preflight` and surfaces rich status metadata (such as OpenRouter remaining balance) or verbatim errors as warnings without mutating `.agent-targets`.
+- **Subrepo sync & operational guards**: `-s d`/`-s u` require a clean working tree (`git status --porcelain`), pulling downstream + regenerating adapters (`-s d`) or verifying adapter drift + `context/scripts/tests` before pushing upstream (`-s u`). Interactive runs in an existing repo (`.agent-targets` / `.gitrepo`) prompt for refresh, push, or reconfigure. Fresh-init `artefacts/` skeleton reset is guarded against running on existing repo refreshes, and `install_system_deps.py` plus `.git/hooks/{pre-commit,prepare-commit-msg,commit-msg}` are verified.
 
 ---
 

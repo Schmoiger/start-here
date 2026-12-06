@@ -1,8 +1,8 @@
 # Hive Mind: Framework Reference
 
 **Document Status**: Draft  
-**Version**: 0.8.0  
-**Last Updated**: 4 December 2026  
+**Version**: 0.9.0  
+**Last Updated**: 6 December 2026  
 **Word Count**: ~13,700 words  
 **Reading Time**: ~57 minutes
 
@@ -157,11 +157,11 @@ Repository-level onboarding and setup document. It complements `context/README.m
 
 ### `.agent-targets`
 
-Project-owned runtime and decision-engine defaults written by `init.sh`. Supports `kebab-case` `key=value` entries (`runtimes=cline`, `decision-engine=openrouter`, `decision-mode=system-one`) whilst preserving backwards compatibility with legacy bare runtime lines (which default to `decision-mode=off`). `generate_adapters.py` reads `runtimes=` and bare runtime lines; `context/scripts/decisions/mode.py` reads `decision-engine=` and `decision-mode=`.
+Project-owned runtime and decision-engine defaults written by `context/scripts/setup/init_repo.py` (invoked via `init.sh`). Supports `kebab-case` `key=value` entries (`runtimes=cline`, `decision-engine=openrouter`, `decision-mode=system-one`) whilst preserving backwards compatibility with legacy bare runtime lines (which default to `decision-mode=off`). `generate_adapters.py` reads `runtimes=` and bare runtime lines; `context/scripts/decisions/mode.py` reads `decision-engine=` and `decision-mode=`.
 
-### `init.sh`
+### `init.sh` and `context/scripts/setup/init_repo.py`
 
-Interactive and non-interactive (`-y`) repository bootstrap script. Accepts `--decision-engine <openrouter|typesafe|local|off>` and `--decision-mode <system-one|off>`, writes `.agent-targets`, triggers `generate_adapters.py`, and invokes `decide.py preflight` when `system-one` is active to verify `.env` credentials, endpoint reachability, and live provider credits.
+Root `init.sh` is a 20-line thin bootstrap shim that checks `uv`, clones `context/` via `git-subrepo` only if missing, and delegates `"$@"` verbatim to the pure-Python `context/scripts/setup/init_repo.py` distributed inside the `context/` subrepo. `init_repo.py` provides a hierarchical CLI: `-p`/`--project` (`name|n`, `desc|d`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime`, `-u`/`--git-remote`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), and `-n`/`--dry-run`. It writes `.agent-targets`, triggers `generate_adapters.py`, supports interactive existing-repo mode and clean-tree-guarded `-s d`/`-s u` subrepo sync workflows, verifies `install_system_deps.py` and `.git/hooks/`, and runs derived API pre-flight checks (discovering required credentials from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json`) with rich status output and non-mutating error surfacing.
 
 ---
 
@@ -1084,7 +1084,7 @@ The harness partitions runtime execution across three layers:
 `uv run python context/scripts/decisions/decide.py <subcommand> [options]` loads missing repo-root `.env` keys via `env_loader.py` (with secret redaction on logs and tracebacks), writes one JSON object to `stdout`, and prints redacted diagnostics to `stderr`:
 
 - **`evaluate`**: Runs `--gate {prune,fitness,triage,review-gate,derive-drift,compliance,safety}` (with optional `--build-gate`, `--input`, `--decision-mode`, `--provider`, `--task-id`, `--workflow`, `--branch`), exiting `0` with a verdict or `escalate-ide` (`2` on invalid CLI arguments or missing input).
-- **`preflight`**: Validates `.env` credentials, endpoint reachability, and live account credits (`GET https://openrouter.ai/api/v1/auth/key` for OpenRouter), exiting `0` when ready or `1` on missing key, unreachable endpoint, or `HTTP 402`.
+- **`preflight`**: Validates `.env` credentials, endpoint reachability, and live account credits (`GET https://openrouter.ai/api/v1/auth/key` for OpenRouter, returning rich status metadata such as remaining balance, usage, and limit), exiting `0` when ready or `1` on missing key, unreachable endpoint, or `HTTP 402`.
 - **`status`**: Prints resolved `decision-mode`, precedence source, active `decision-engine`, and model slug.
 
 The `evaluate` JSON output carries `action` (`short-circuit`, `narrow`, `pass`, `block`, `escalate-ide`, `advisory-warn`), `decision-mode`, `provider`, `model`, `confidence`, `threshold`, `degraded`, `http-status`, `error-message`, `reason`, `payload`, `tokens-in`, `tokens-out`, `spend-usd`, and `latency-ms`. Provider routing uses an abstract `DecisionProvider` interface (`providers/base.py`) with four concrete adapters backed by official SDKs: `openrouter` (TypeSafe Jev via OpenRouter), `typesafe` (direct TypeSafe API), `local` (OpenAI-compatible localhost such as `so1`), and `noop` (zero-I/O passthrough). Model slugs, endpoints, confidence thresholds, and `Sys0` `protected-paths` resolve from `tiers.decision` in `context/models.yaml`, with `DEFAULT_DECISION_LUT` at the top of `config.py` as deterministic fallback.
@@ -1534,5 +1534,6 @@ Every workflow YAML includes a `state_recovery` section listing the files an orc
 | 0.6.0   | 2026-09-15 | AS        | Restate rules/skills/standards split by verification mechanism and runtime projection: rules verified at zero token cost by code; skills verified by LLM-as-a-judge; standards serve as judge rubrics. Update rule overhead to ~1,300 tokens (<1% of 128k–200k windows). Consolidate `british-english.md` + `EARS-notation-requirements.md` into `tech-writing.md`. Add skills catalogue with `bootstrap-workflow.md` and `intent-fidelity.md`. Document that all generated adapter projections are now gitignored. |
 | 0.7.0   | 2026-12-02 | @documentation | Document `Sys0` / `Sys1` / `Sys2` execution split, `context/scripts/decisions/` CLI and 7 co-located gates, `.agent-targets` and `init.sh` pre-flight updates, 4-level `decision-mode` precedence, bounded backoff and `HANDOFF.md` escalation, workflow DoD governance, `secrets.py` `.env` reconciliation, `decision-log.jsonl` / `.decisions-watermark.json` / `decisions=` commit telemetry, and `tiers.decision` calibrated thresholds and `Sys0` `protected-paths`. |
 | 0.8.0   | 2026-12-04 | AS        | Align Companion title and `alwaysApply: true` rule overhead (~2,600 tokens) with `agentic-framework.md` v0.8.0; document separated LLM-judge verification for skills; add `derive-spec.yaml` to Workflows and TOC; add 6 missing templates (21 total), `subrepo_freshness.py` validator, and remove stale `generate_agents_md.py` reference. |
+| 0.9.0   | 2026-12-06 | @documentation | Document thin `init.sh` shim delegating to `context/scripts/setup/init_repo.py`, hierarchical CLI flags (`-p`, `-d`, `-s [p|d|u]`, `-y`, `-n`), `-s d`/`-s u` subrepo sync workflows, existing-repo mode, and derived API pre-flight with rich status output. |
 
 <!-- typst-skip-end -->

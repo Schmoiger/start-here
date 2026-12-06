@@ -3,7 +3,7 @@
 **Branch**: `feat/improve-init`
 **Workflow**: `build`
 **Decision-Mode**: `off`
-**Status**: Planning
+**Status**: Complete
 
 ---
 
@@ -39,7 +39,7 @@
 | INIT-002 | critical | completed | INIT-001 | Implement `context/scripts/setup/init_repo.py` migrating all 7 steps from `init.sh` to typed, modular Python |
 | INIT-003 | high | completed | INIT-002 | Replace root `init.sh` with the ~20-line thin bootstrap shim delegating `"$@"` to `context/scripts/setup/init_repo.py` |
 | INIT-004 | high | completed | INIT-003 | Verify end-to-end parity (`test_init_repo.py`, `test_init_preflight.py`, `ruff`, full `context/scripts/tests/` suite) |
-| INIT-005 | medium | in_progress | INIT-004 | Update `context/scripts/README.md`, `context/README.md`, `context/docs/agentic-framework-reference.md`, and mark task complete in `artefacts/build/todo-harness.md` |
+| INIT-005 | medium | completed | INIT-004 | Update `context/scripts/README.md`, `context/README.md`, `context/docs/agentic-framework-reference.md`, and mark task complete in `artefacts/build/todo-harness.md` |
 
 ---
 
