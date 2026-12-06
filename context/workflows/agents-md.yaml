@@ -9,7 +9,7 @@ sections:
       - Read `context/skills/agent-sandbox.md` and `context/rules/bash-environment.md` for how to interact within the local runtime (shell).
       - Open `context/README.md` and read the 'For Agents' section. You MUST use the appropriate context for work of that type.
       - Read `context/rules/workspace-conventions.md` for how to work within the repo.
-      - **Post-compaction re-read**: After context compaction (signified by `<CONTEXT_SUMMARY>`, a compacted conversation summary, or truncated history), re-read `context/agents/orchestrator.md`, `context/rules/bash-environment.md`, and `context/rules/workspace-conventions.md` (plus the active `context/workflows/{workflow}.yaml`) before proceeding.
+      - Post-compaction re-read: After context compaction (signified by `<CONTEXT_SUMMARY>`, a compacted conversation summary, or truncated history), re-read `context/agents/orchestrator.md`, `context/rules/bash-environment.md`, and `context/rules/workspace-conventions.md` (plus the active `context/workflows/{workflow}.yaml`) before proceeding.
 
   - name: Project Context
     content: |
