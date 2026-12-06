@@ -1,16 +1,14 @@
-"""Tests for .env.template and init.sh pre-flight decision-engine contract (SYS1-003)."""
+"""Integration tests for .env.template and ./init.sh pre-flight contract (INIT-004)."""
 
 from __future__ import annotations
 
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import subprocess
+import sys
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +18,8 @@ from context.scripts.validators import secrets as secrets_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 INIT_SCRIPT = REPO_ROOT / "init.sh"
+INIT_REPO_SCRIPT = REPO_ROOT / "context" / "scripts" / "setup" / "init_repo.py"
+MODELS_YAML = REPO_ROOT / "context" / "models.yaml"
 ENV_TEMPLATE = REPO_ROOT / ".env.template"
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -57,13 +57,30 @@ def _read_dotenv_key(cwd: Path, key_name: str) -> str:
     return ""
 
 
+def _format_openrouter_message(raw_body: str) -> str:
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return "OpenRouter key verified"
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return "OpenRouter key verified"
+    parts: list[str] = []
+    for label, field in (("remaining", "limit_remaining"), ("usage", "usage"), ("limit", "limit")):
+        val = data.get(field)
+        if isinstance(val, (int, float)):
+            parts.append(f"{label}=${float(val):.2f}")
+    if parts:
+        return f"OpenRouter key verified ({', '.join(parts)})"
+    return "OpenRouter key verified"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command")
     pf = sub.add_parser("preflight")
     pf.add_argument("--provider", default="openrouter")
     pf.add_argument("--timeout", type=float, default=5.0)
-    pf.add_argument("--offline-ok", action="store_true")
     args, _ = parser.parse_known_args()
 
     invocations_path = Path.cwd() / ".preflight-invocations.json"
@@ -97,7 +114,18 @@ def main() -> int:
             try:
                 with urllib.request.urlopen(req, timeout=args.timeout) as resp:
                     body = resp.read().decode("utf-8", errors="replace")
-                    print(json.dumps({"ok": True, "provider": provider, "status": resp.status, "body": body}))
+                    message = _format_openrouter_message(body)
+                    print(
+                        json.dumps(
+                            {
+                                "ok": True,
+                                "provider": provider,
+                                "status": resp.status,
+                                "message": message,
+                                "body": body,
+                            }
+                        )
+                    )
                     return 0
             except urllib.error.HTTPError as exc:
                 raw_body = exc.read().decode("utf-8", errors="replace")
@@ -166,10 +194,19 @@ def _create_isolated_workspace(
     (tmp_path / ".python-version").write_text("3.14\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "sample-project"\nversion = "0.1.0"\n'
-        'description = "Sample description"\nrequires-python = ">=3.12"\ndependencies = []\n',
+        'description = "Sample description"\nrequires-python = ">=3.12"\n'
+        'dependencies = ["pyyaml>=6.0"]\n',
         encoding="utf-8",
     )
-    (tmp_path / "README.md").write_text("# Sample Project\n\nSample description\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "# Sample Project\n\nSample description\n", encoding="utf-8"
+    )
+
+    setup_dir = tmp_path / "context" / "scripts" / "setup"
+    setup_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(INIT_REPO_SCRIPT, setup_dir / "init_repo.py")
+    if MODELS_YAML.is_file():
+        shutil.copy2(MODELS_YAML, tmp_path / "context" / "models.yaml")
 
     gen_dir = tmp_path / "context" / "scripts" / "generators"
     gen_dir.mkdir(parents=True, exist_ok=True)
@@ -209,6 +246,9 @@ def _clean_env(
     env.pop("OPENROUTER_API_KEY", None)
     env.pop("OPENROUTER_PREFLIGHT_URL", None)
     env.pop("VIRTUAL_ENV", None)
+    env.setdefault("UV_PROJECT_ENVIRONMENT", sys.prefix)
+    env.setdefault("UV_NO_SYNC", "1")
+    env.setdefault("UV_OFFLINE", "1")
     if stub_bin is not None:
         env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
     if overrides:
@@ -230,66 +270,6 @@ def _run_init(
         text=True,
         timeout=30,
     )
-
-
-def _run_init_interactive(
-    workspace: Path,
-    args: list[str],
-    *,
-    env_overrides: dict[str, str] | None = None,
-    recovery_choice: str = "o",
-) -> tuple[int, str]:
-    """Run init.sh attached to a PTY and answer interactive prompts."""
-    master_fd, slave_fd = pty.openpty()
-    proc = subprocess.Popen(
-        ["bash", str(workspace / "init.sh"), *args],
-        cwd=workspace,
-        env=_clean_env(env_overrides, stub_bin=workspace / ".test-bin"),
-        stdin=slave_fd,
-        stdout=slave_fd,
-        stderr=slave_fd,
-        close_fds=True,
-    )
-    os.close(slave_fd)
-
-    output_chunks: list[str] = []
-    pending_prompt = ""
-    deadline = time.monotonic() + 25.0
-
-    try:
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([master_fd], [], [], 0.2)
-            if ready:
-                try:
-                    data = os.read(master_fd, 4096)
-                except OSError:
-                    break
-                if not data:
-                    break
-                text = data.decode("utf-8", errors="replace")
-                output_chunks.append(text)
-                pending_prompt += ANSI_RE.sub("", text)
-                lower_prompt = pending_prompt.lower()
-
-                if "switch to off" in lower_prompt or "[r] retry" in lower_prompt:
-                    os.write(master_fd, f"{recovery_choice}\n".encode("utf-8"))
-                    pending_prompt = ""
-                elif "decision engine" in lower_prompt and lower_prompt.rstrip().endswith((":", "]")):
-                    os.write(master_fd, b"1\n")
-                    pending_prompt = ""
-                elif pending_prompt.endswith((": ", "]: ", "? ")):
-                    os.write(master_fd, b"\n")
-                    pending_prompt = ""
-            elif proc.poll() is not None:
-                break
-        rc = proc.wait(timeout=5)
-    finally:
-        os.close(master_fd)
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
-
-    return rc, ANSI_RE.sub("", "".join(output_chunks))
 
 
 def _parse_agent_targets(path: Path) -> dict[str, str]:
@@ -321,7 +301,7 @@ def test_env_template_should_declare_empty_openrouter_api_key_when_read() -> Non
     assert violations == []
 
 
-def test_init_help_should_document_decision_flags_when_invoked() -> None:
+def test_init_help_should_document_hierarchical_cli_flags_when_invoked() -> None:
     # Given the repository init.sh script
     # When invoking init.sh --help
     result = subprocess.run(
@@ -332,32 +312,43 @@ def test_init_help_should_document_decision_flags_when_invoked() -> None:
         timeout=10,
     )
 
-    # Then help exits 0 and documents --decision-engine, --decision-mode, and --offline-ok
+    # Then help exits 0 and documents hierarchical flags without legacy --offline-ok
     assert result.returncode == 0
-    assert "--decision-engine" in result.stdout
-    assert "--decision-mode" in result.stdout
-    assert "--offline-ok" in result.stdout
+    normalized = re.sub(r"\s+", " ", re.sub(r"-\n\s+", "-", result.stdout))
+    for flag in ("--decision", "--subrepo", "--project", "--runtime", "--yolo", "--dry-run"):
+        assert flag in normalized
     for choice in ("openrouter", "typesafe", "local", "off", "system-one"):
-        assert choice in result.stdout
+        assert choice in normalized
+    assert "--offline-ok" not in normalized
+    assert "--decision-engine" not in normalized
+    assert "--decision-mode" not in normalized
 
 
-def test_init_should_persist_kebab_case_agent_targets_and_run_preflight_when_system_one_selected(
+def test_init_should_persist_kebab_case_agent_targets_and_display_balance_when_system_one_selected(
     tmp_path: Path,
 ) -> None:
     # Given an isolated workspace with a valid OPENROUTER_API_KEY and a healthy /api/v1/auth/key mock
     workspace = _create_isolated_workspace(tmp_path)
-    with _mock_openrouter_server(200, {"data": {"label": "test", "usage": 0.1}}) as preflight_url:
-        # When running init.sh non-interactively with --decision-engine openrouter --decision-mode system-one
+    with _mock_openrouter_server(
+        200,
+        {"data": {"label": "test", "usage": 0.1, "limit": 5.0, "limit_remaining": 4.9}},
+    ) as preflight_url:
+        # When running init.sh non-interactively with hierarchical decision & subrepo flags
         result = _run_init(
             workspace,
             [
                 "-y",
                 "-r",
                 "cline",
-                "--decision-engine",
+                "--decision",
+                "engine",
                 "openrouter",
-                "--decision-mode",
+                "--decision",
+                "mode",
                 "system-one",
+                "--subrepo",
+                "prune",
+                "typst",
             ],
             env_overrides={
                 "OPENROUTER_API_KEY": "placeholder-openrouter-key",
@@ -365,15 +356,18 @@ def test_init_should_persist_kebab_case_agent_targets_and_run_preflight_when_sys
             },
         )
 
-    # Then init.sh succeeds, persists kebab-case .agent-targets entries, and invokes decide.py preflight
+    # Then init.sh succeeds, persists kebab-case .agent-targets, invokes decide.py, and displays balance
     assert result.returncode == 0, result.stderr
     targets = _parse_agent_targets(workspace / ".agent-targets")
     assert targets.get("runtimes") == "cline"
     assert targets.get("decision-engine") == "openrouter"
     assert targets.get("decision-mode") == "system-one"
 
-    invocations = json.loads((workspace / ".preflight-invocations.json").read_text(encoding="utf-8"))
+    invocations = json.loads(
+        (workspace / ".preflight-invocations.json").read_text(encoding="utf-8")
+    )
     assert ["preflight", "--provider", "openrouter"] in invocations
+    assert "remaining=$4.90" in result.stdout
 
 
 def test_init_should_default_decision_mode_to_off_when_non_interactive_without_prior_config(
@@ -382,8 +376,8 @@ def test_init_should_default_decision_mode_to_off_when_non_interactive_without_p
     # Given an isolated workspace with no existing .agent-targets file
     workspace = _create_isolated_workspace(tmp_path)
 
-    # When running init.sh -y with only runtime selection
-    result = _run_init(workspace, ["-y", "-r", "cline"])
+    # When running init.sh -y with only runtime selection and typst pruned
+    result = _run_init(workspace, ["-y", "-r", "cline", "--subrepo", "prune", "typst"])
 
     # Then .agent-targets uses kebab-case keys and defaults decision-mode to off
     assert result.returncode == 0, result.stderr
@@ -393,7 +387,7 @@ def test_init_should_default_decision_mode_to_off_when_non_interactive_without_p
     assert targets.get("decision-mode") == "off"
 
 
-def test_init_should_preserve_existing_agent_targets_decision_config_when_re_run_with_yes(
+def test_init_should_preserve_existing_agent_targets_decision_config_when_re_run_with_yolo(
     tmp_path: Path,
 ) -> None:
     # Given an isolated workspace with pre-existing kebab-case .agent-targets configuration
@@ -407,8 +401,8 @@ def test_init_should_preserve_existing_agent_targets_decision_config_when_re_run
         ),
     )
 
-    # When re-running init.sh -y without overriding flags
-    result = _run_init(workspace, ["-y"])
+    # When re-running init.sh --yolo without overriding flags
+    result = _run_init(workspace, ["--yolo", "--subrepo", "prune", "typst"])
 
     # Then existing runtimes, decision-engine, and decision-mode values are preserved
     assert result.returncode == 0, result.stderr
@@ -418,7 +412,7 @@ def test_init_should_preserve_existing_agent_targets_decision_config_when_re_run
     assert targets.get("decision-mode") == "system-one"
 
 
-def test_init_preflight_should_surface_missing_key_error_and_fallback_to_off_when_non_interactive(
+def test_init_preflight_should_surface_missing_key_warning_without_overwriting_targets_when_non_interactive(
     tmp_path: Path,
 ) -> None:
     # Given an isolated workspace without OPENROUTER_API_KEY in env or .env
@@ -431,23 +425,30 @@ def test_init_preflight_should_surface_missing_key_error_and_fallback_to_off_whe
             "-y",
             "-r",
             "cline",
-            "--decision-engine",
+            "--decision",
+            "engine",
             "openrouter",
-            "--decision-mode",
+            "--decision",
+            "mode",
             "system-one",
+            "--subrepo",
+            "prune",
+            "typst",
         ],
     )
 
-    # Then init.sh surfaces the missing key diagnostic and falls back cleanly to decision-mode=off
+    # Then init.sh surfaces the missing key warning and keeps .agent-targets unchanged
     combined = f"{result.stdout}\n{result.stderr}"
     assert result.returncode == 0, combined
     assert "OPENROUTER_API_KEY" in combined
+    assert "keeping .agent-targets unchanged" in combined
     targets = _parse_agent_targets(workspace / ".agent-targets")
     assert targets.get("runtimes") == "cline"
-    assert targets.get("decision-mode") == "off"
+    assert targets.get("decision-engine") == "openrouter"
+    assert targets.get("decision-mode") == "system-one"
 
 
-def test_init_preflight_should_surface_verbatim_http_402_error_and_fallback_to_off_when_non_interactive(
+def test_init_preflight_should_surface_verbatim_http_402_error_without_overwriting_targets_when_non_interactive(
     tmp_path: Path,
 ) -> None:
     # Given an isolated workspace and a mocked OpenRouter /api/v1/auth/key returning HTTP 402
@@ -464,10 +465,15 @@ def test_init_preflight_should_surface_verbatim_http_402_error_and_fallback_to_o
                 "-y",
                 "-r",
                 "cline",
-                "--decision-engine",
+                "--decision",
+                "engine",
                 "openrouter",
-                "--decision-mode",
+                "--decision",
+                "mode",
                 "system-one",
+                "--subrepo",
+                "prune",
+                "typst",
             ],
             env_overrides={
                 "OPENROUTER_API_KEY": "placeholder-openrouter-key",
@@ -475,84 +481,65 @@ def test_init_preflight_should_surface_verbatim_http_402_error_and_fallback_to_o
             },
         )
 
-    # Then init.sh prints the verbatim upstream error and falls back cleanly to decision-mode=off
+    # Then init.sh prints the verbatim upstream error and keeps .agent-targets unchanged
     combined = f"{result.stdout}\n{result.stderr}"
     assert result.returncode == 0, combined
     assert error_message in combined
-    targets = _parse_agent_targets(workspace / ".agent-targets")
-    assert targets.get("decision-mode") == "off"
-
-
-def test_init_preflight_should_keep_system_one_and_surface_error_when_offline_ok_is_passed(
-    tmp_path: Path,
-) -> None:
-    # Given an isolated workspace where /api/v1/auth/key returns HTTP 402
-    workspace = _create_isolated_workspace(tmp_path)
-    error_message = "Insufficient credits: balance is $0.00"
-    with _mock_openrouter_server(
-        402,
-        {"error": {"message": error_message, "code": 402}},
-    ) as preflight_url:
-        # When running init.sh -y with --offline-ok
-        result = _run_init(
-            workspace,
-            [
-                "-y",
-                "-r",
-                "cline",
-                "--decision-engine",
-                "openrouter",
-                "--decision-mode",
-                "system-one",
-                "--offline-ok",
-            ],
-            env_overrides={
-                "OPENROUTER_API_KEY": "placeholder-openrouter-key",
-                "OPENROUTER_PREFLIGHT_URL": preflight_url,
-            },
-        )
-
-    # Then init.sh surfaces the error, keeps decision-mode=system-one, and exits 0
-    combined = f"{result.stdout}\n{result.stderr}"
-    assert result.returncode == 0, combined
-    assert error_message in combined
+    assert "keeping .agent-targets unchanged" in combined
     targets = _parse_agent_targets(workspace / ".agent-targets")
     assert targets.get("decision-engine") == "openrouter"
     assert targets.get("decision-mode") == "system-one"
 
 
-def test_init_preflight_should_offer_interactive_recovery_and_switch_to_off_when_operator_chooses_o(
+def test_init_dry_run_should_surface_preflight_status_without_mutating_disk_when_invoked(
     tmp_path: Path,
 ) -> None:
-    # Given an isolated workspace where /api/v1/auth/key returns HTTP 402
+    # Given an isolated workspace and a healthy mocked OpenRouter /api/v1/auth/key endpoint
     workspace = _create_isolated_workspace(tmp_path)
-    error_message = "Insufficient credits: balance is $0.00"
     with _mock_openrouter_server(
-        402,
-        {"error": {"message": error_message, "code": 402}},
+        200,
+        {"data": {"label": "test", "usage": 1.25, "limit": 10.0, "limit_remaining": 8.75}},
     ) as preflight_url:
-        # When running init.sh interactively and selecting [o] Switch to off at the recovery prompt
-        rc, output = _run_init_interactive(
+        # When running init.sh with --dry-run
+        result = _run_init(
             workspace,
             [
+                "--dry-run",
                 "-r",
                 "cline",
-                "--no-typst",
-                "--decision-engine",
+                "--decision",
+                "engine",
                 "openrouter",
-                "--decision-mode",
+                "--decision",
+                "mode",
                 "system-one",
+                "--subrepo",
+                "prune",
+                "typst",
             ],
             env_overrides={
                 "OPENROUTER_API_KEY": "placeholder-openrouter-key",
                 "OPENROUTER_PREFLIGHT_URL": preflight_url,
             },
-            recovery_choice="o",
         )
 
-    # Then init.sh displays the verbatim error, offers recovery choices, and persists decision-mode=off
-    assert rc == 0, output
-    assert error_message in output
-    assert "Switch to off" in output
-    targets = _parse_agent_targets(workspace / ".agent-targets")
-    assert targets.get("decision-mode") == "off"
+    # Then init.sh surfaces rich preflight status and does not write .agent-targets
+    combined = f"{result.stdout}\n{result.stderr}"
+    assert result.returncode == 0, combined
+    assert "remaining=$8.75" in combined
+    assert not (workspace / ".agent-targets").exists()
+
+
+def test_init_subrepo_prune_should_remove_typst_directory_when_invoked(tmp_path: Path) -> None:
+    # Given an isolated workspace containing an existing typst/ directory
+    workspace = _create_isolated_workspace(tmp_path)
+    typst_dir = workspace / "typst"
+    typst_dir.mkdir()
+    (typst_dir / "README.md").write_text("# Typst\n", encoding="utf-8")
+
+    # When running init.sh -y with --subrepo prune typst
+    result = _run_init(workspace, ["-y", "-r", "cline", "--subrepo", "prune", "typst"])
+
+    # Then init.sh succeeds and removes typst/
+    assert result.returncode == 0, result.stderr
+    assert not typst_dir.exists()

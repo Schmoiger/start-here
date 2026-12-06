@@ -180,7 +180,7 @@ Token usage is captured automatically — agents do not self-report.
 
 **Data source**: Claude Code writes session JSONL files to `~/.claude/projects/` with exact token counts per API call (`input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`).
 
-**Collection**: A `prepare-commit-msg` git hook (`context/scripts/prepare-commit-msg.py`) runs at commit time:
+**Collection**: A `prepare-commit-msg` git hook (`context/scripts/git/prepare-commit-msg.py`) runs at commit time:
 
 1. Derives the Claude Code project directory from `git rev-parse --show-toplevel` (portable across repos)
 2. Finds the active session (most recently modified session directory)
@@ -194,7 +194,7 @@ Token usage is captured automatically — agents do not self-report.
 System-One (`Sys1`) decision tokens, spend, and reliability are recorded alongside `Sys2` session tokens:
 
 1. **Per-call log**: `context/scripts/decisions/telemetry.py` (invoked only by `decide.py`) appends one immutable `kebab-case` JSON record per `Sys1` call to `artefacts/build/metrics/decision-log.jsonl` (`context/templates/logging-template.md` §3).
-2. **Watermarked commit rollup**: At commit time, `context/scripts/prepare-commit-msg.py` reads `.git/.decisions-watermark.json` (`byte_offset`, `file_size`), scans new lines in `decision-log.jsonl`, sums `calls` and `spend-usd` (formatted to 3 decimal places, or 4 when `0 < spend < 0.001`), and flags `/degraded` if any record has `outcome="degraded"`.
+2. **Watermarked commit rollup**: At commit time, `context/scripts/git/prepare-commit-msg.py` reads `.git/.decisions-watermark.json` (`byte_offset`, `file_size`), scans new lines in `decision-log.jsonl`, sums `calls` and `spend-usd` (formatted to 3 decimal places, or 4 when `0 < spend < 0.001`), and flags `/degraded` if any record has `outcome="degraded"`.
 3. **Trailer injection**: When `calls > 0`, the hook appends `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` (for example `decisions=14/5.6K/840/$0.004` or `decisions=3/1.2K/180/$0.001/degraded`) to the `Agent-Session:` line; when `0` calls occurred, `decisions=` is omitted automatically.
 4. **Validation**: `context/scripts/validators/workspace_conventions.py` validates both the optional `decisions=` trailer field (`commit-msg`) and `decision-log.jsonl` entries (`metrics`).
 

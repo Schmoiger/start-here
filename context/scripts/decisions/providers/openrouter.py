@@ -20,35 +20,75 @@ from context.scripts.decisions.providers.base import (
 )
 
 
-def _remaining_credit_exhausted(body: Any) -> bool:
-    """Return True when OpenRouter `/auth/key` payload reports zero remaining balance."""
+def _to_float(value: Any) -> float | None:
+    """Convert a JSON numeric field to float when possible."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_credit_metrics(body: Any) -> tuple[float | None, float | None, float | None]:
+    """Return ``(remaining, usage, limit)`` credit metrics from `/auth/key` JSON."""
     if not isinstance(body, dict):
-        return False
+        return None, None, None
     data = body.get("data")
     if not isinstance(data, dict):
-        return False
-    remaining = data.get("limit_remaining")
+        return None, None, None
+    limit = _to_float(data.get("limit"))
+    usage = _to_float(data.get("usage"))
+    remaining = _to_float(data.get("limit_remaining"))
+    if remaining is None and limit is not None and usage is not None:
+        remaining = limit - usage
+    return remaining, usage, limit
+
+
+def _format_credit_details(
+    remaining: float | None,
+    usage: float | None,
+    limit: float | None,
+) -> str:
+    """Format non-null OpenRouter credit metrics into a concise status suffix."""
+    parts: list[str] = []
     if remaining is not None:
-        return float(remaining) <= 0.0
-    limit = data.get("limit")
-    usage = data.get("usage")
-    if limit is not None and usage is not None:
-        return float(limit) - float(usage) <= 0.0
-    return False
+        parts.append(f"remaining=${remaining:.2f}")
+    if usage is not None:
+        parts.append(f"usage=${usage:.2f}")
+    if limit is not None:
+        parts.append(f"limit=${limit:.2f}")
+    return ", ".join(parts)
+
+
+def _remaining_credit_exhausted(body: Any) -> bool:
+    """Return True when OpenRouter `/auth/key` payload reports zero remaining balance."""
+    remaining, _, _ = _extract_credit_metrics(body)
+    return remaining is not None and remaining <= 0.0
 
 
 def _evaluate_openrouter_auth_body(body: Any) -> PreflightResult:
     """Validate remaining credit balance from OpenRouter `/auth/key` JSON body."""
-    if _remaining_credit_exhausted(body):
+    remaining, usage, limit = _extract_credit_metrics(body)
+    details = _format_credit_details(remaining, usage, limit)
+    if remaining is not None and remaining <= 0.0:
+        msg = "OpenRouter account has zero remaining credits"
+        if details:
+            msg = f"{msg} ({details})"
         return PreflightResult(
             ok=False,
             http_status=200,
-            message="OpenRouter account has zero remaining credits",
+            message=msg,
         )
+    msg = (
+        f"OpenRouter key verified ({details})"
+        if details
+        else "OpenRouter key verified with available credits"
+    )
     return PreflightResult(
         ok=True,
         http_status=200,
-        message="OpenRouter key verified with available credits",
+        message=msg,
     )
 
 

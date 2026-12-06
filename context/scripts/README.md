@@ -4,19 +4,20 @@ Operational scripts, validators, generators, System-One (`Sys1`) decision gates,
 
 ---
 
-## Root Scripts
+## Subfolders
+
+### `git/`
+
+Git commit trailer extractors, PR metrics, and branch hygiene helpers.
 
 | Script | Purpose |
 | :--- | :--- |
 | `prepare-commit-msg.py` / `.sh` | Git `prepare-commit-msg` hook — extracts incremental session token usage across Antigravity, Claude Code, Cline, Copilot, and Codex, plus `Sys1` `decision-log.jsonl` rollups (`decisions=`), and injects `tool=`, `model=`, `tokens=`, `decisions=`, and `Co-Authored-By:` trailers. |
 | `pr_metrics.py` | Aggregates committed `Agent-Session:` trailers plus uncommitted / PR-creation runtime token and `Sys1` decision deltas to populate or update `### Models & Tokens` in a PR description (`gh pr edit`). |
-| `archive_build_artefacts.sh` | Pre-PR helper — moves `HANDOFF.md`, `tasks-{branch-slug}.md`, and `*-review.md` into `artefacts/build/archive/`, emitting `[WARN]` and exiting `0` if expected artefacts are missing. |
+| `archive_build_artefacts.sh` | Pre-PR helper — moves `HANDOFF.md`, `tasks-{branch-slug}.md`, `*-review.md`, and `subtask-plan.yaml` into `artefacts/build/archive/`, emitting `[WARN]` and exiting `0` if expected artefacts are missing. |
 | `cleanup_tmp.sh` | Post-PR helper — deletes branch-scoped ephemeral scratch files under `.tmp/{branch}/` after `gh pr create` succeeds. |
-| `pre-commit-config-template.yaml` | Reference `.pre-commit-config.yaml` template for host repositories adopting `context/` via `git-subrepo`. |
 
 ---
-
-## Subfolders
 
 ### `validators/`
 
@@ -60,6 +61,7 @@ System-One (`Sys1`) calibrated decision engine, mode resolver, providers, teleme
 | :--- | :--- |
 | `pre-commit` | Git `pre-commit` hook running `verify_typst_formatting.py --staged`. |
 | `commit-msg` | Git `commit-msg` hook running `workspace_conventions.py commit-msg`. |
+| `pre-commit-config-template.yaml` | Reference `.pre-commit-config.yaml` template for host repositories adopting `context/` via `git-subrepo`. |
 
 ---
 
@@ -76,7 +78,14 @@ System-One (`Sys1`) calibrated decision engine, mode resolver, providers, teleme
 
 | Script | Purpose |
 | :--- | :--- |
+| `init_repo.py` | Pure-Python repository initialiser, subrepo synchroniser, and refresh utility invoked by the 20-line root `init.sh` bootstrap shim (`exec uv run python context/scripts/setup/init_repo.py "$@"`). |
 | `install_system_deps.py` | Probes and installs external binaries declared under `[tool.agent-harness.system-dependencies]` in `pyproject.toml` (e.g. `ctags`, `ast-grep`). |
+
+**`init_repo.py` CLI and behaviour:**
+
+- **Hierarchical flags**: `-p`/`--project` (`name|n <name>`, `desc|d <desc>`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime` (`all` or comma-separated `gemini,claude,cline,github,openai`), `-u`/`--git-remote <url>`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), `-n`/`--dry-run` (prints planned actions and runs read-only checks without mutating disk), and `-h`/`--help`.
+- **Derived API pre-flight**: Discovers required credentials from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json` (if present). When `system-one` is active, runs `decide.py preflight` and surfaces rich status metadata (such as OpenRouter remaining balance) or verbatim errors as warnings without mutating `.agent-targets`.
+- **Subrepo sync & operational guards**: `-s d`/`-s u` require a clean working tree (`git status --porcelain`), pulling downstream + regenerating adapters (`-s d`) or verifying adapter drift + `context/scripts/tests` before pushing upstream (`-s u`). Interactive runs in an existing repo (`.agent-targets` / `.gitrepo`) prompt for refresh, push, or reconfigure. Fresh-init `artefacts/` skeleton reset is guarded against running on existing repo refreshes, and `install_system_deps.py` plus `.git/hooks/{pre-commit,prepare-commit-msg,commit-msg}` are verified.
 
 ---
 

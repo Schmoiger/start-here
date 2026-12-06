@@ -202,7 +202,7 @@ flowchart TB
 - **Technology**: Python scripts invoked by `pre-commit`.
 - **Owns**: Commit-time enforcement of EARS notation, British English spelling, conventional commits, design system compliance, framework doc staleness, agent definition integrity, metrics logging format, and Supabase boundary constraints.
 
-#### Git Hooks (`context/scripts/prepare-commit-msg.*`)
+#### Git Hooks (`context/scripts/git/prepare-commit-msg.*`)
 
 - **Responsibility**: Automatically appends agent session telemetry (token usage deltas) to `Agent-Session:` commit trailers by reading Claude Code session JSONL and maintaining a watermark file.
 - **Technology**: Python script with shell wrapper, symlinked from `.git/hooks/`.
@@ -245,7 +245,7 @@ flowchart TB
 | --------- | ---------- | ------------------- |
 | Drift Prevention | Pre-commit validation compares generated output against on-disk files; planned `adapter_drift.py` extends to all adapter targets | `context/scripts/validators/`, `context/scripts/generators/` |
 | Context Budgeting | Rules (<200 tokens) injected; standards loaded on demand; target-specific injection strategies (inline vs linked vs indexed) based on runtime context window capacity | Agent frontmatter, generator adapter plugins |
-| Telemetry and Metrics | Orchestrator commits inject model, agents, duration, dispatch mode, interaction count, and token deltas into git trailers | `context/scripts/prepare-commit-msg.py`, `context/templates/commit-message-template.md` |
+| Telemetry and Metrics | Orchestrator commits inject model, agents, duration, dispatch mode, interaction count, and token deltas into git trailers | `context/scripts/git/prepare-commit-msg.py`, `context/templates/commit-message-template.md` |
 | Style Consistency | British English and EARS notation enforced at commit time; no-AI-slop rule for persona-driven content | `context/scripts/validators/british_english.py`, `ears_notation.py`, `context/rules/no-ai-slop.mdc` |
 | Documentation Staleness | Changes to `context/` require framework docs to be updated in the same commit | `context/scripts/validators/framework_docs_staleness.py` |
 | Secrets Management | Rule-enforced prevention of credentials in git or agent prompts | `context/rules/secrets-management.mdc` |

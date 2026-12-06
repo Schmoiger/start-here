@@ -147,7 +147,7 @@ def _load_runtime_telemetry():
     global _RUNTIME_TELEMETRY_MODULE
     if _RUNTIME_TELEMETRY_MODULE is not None:
         return _RUNTIME_TELEMETRY_MODULE
-    hook_path = Path(__file__).resolve().parent.parent / "prepare-commit-msg.py"
+    hook_path = Path(__file__).resolve().parent.parent / "git" / "prepare-commit-msg.py"
     spec = importlib.util.spec_from_file_location("prepare_commit_msg", hook_path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod  # required: module-level @dataclass resolves via __module__

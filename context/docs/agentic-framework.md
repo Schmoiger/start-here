@@ -344,7 +344,7 @@ The framework ships 8 rule-mapped pre-commit validators and 5 repository utility
 
 Consistency compounds. Drift taxes. The templates and validators exist to keep that equation favourable over time.
 
-Validators are activated in host repositories during project bootstrap (`bootstrap-workflow.md`) by copying `context/scripts/pre-commit-config-template.yaml` to `.pre-commit-config.yaml` and running `uv run pre-commit install && uv run pre-commit install --hook-type commit-msg`. Each hook uses regex file matching to run differentially only when relevant files are staged, skipping irrelevant validators with zero overhead.
+Validators are activated in host repositories during project bootstrap (`bootstrap-workflow.md`) by copying `context/scripts/hooks/pre-commit-config-template.yaml` to `.pre-commit-config.yaml` and running `uv run pre-commit install && uv run pre-commit install --hook-type commit-msg`. Each hook uses regex file matching to run differentially only when relevant files are staged, skipping irrelevant validators with zero overhead.
 
 ---
 

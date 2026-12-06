@@ -9,7 +9,15 @@ set -euo pipefail
 BRANCH="${1:-$(git branch --show-current 2>/dev/null || true)}"
 if [ -z "$BRANCH" ]; then
     echo "[WARN] No active branch found; skipping build artefact archiving."
-    exit 0
+    # 4. subtask-plan.yaml
+SUBTASK_SRC="$BUILD_DIR/subtask-plan.yaml"
+if [ -f "$SUBTASK_SRC" ]; then
+    archive_file "$SUBTASK_SRC" "$ARCHIVE_DIR/subtask-plan-${DATE_STAMP}-${BRANCH_SLUG}.yaml"
+else
+    echo "[WARN] Missing expected artefact: $SUBTASK_SRC"
+fi
+
+exit 0
 fi
 
 BRANCH_SLUG="${BRANCH//\//-}"
@@ -24,8 +32,9 @@ archive_file() {
     local src="$1"
     local dest="$2"
     if [ -e "$dest" ]; then
-        local stem="${dest%.md}"
-        dest="${stem}-${TIME_STAMP}.md"
+        local ext="${dest##*.}"
+        local stem="${dest%.*}"
+        dest="${stem}-${TIME_STAMP}.${ext}"
     fi
     if git ls-files --error-unmatch "$src" >/dev/null 2>&1; then
         git mv "$src" "$dest"
@@ -62,6 +71,14 @@ else
         base="$(basename "$rev")"
         archive_file "$rev" "$ARCHIVE_DIR/${DATE_STAMP}-${BRANCH_SLUG}-${base}"
     done
+fi
+
+# 4. subtask-plan.yaml
+SUBTASK_SRC="$BUILD_DIR/subtask-plan.yaml"
+if [ -f "$SUBTASK_SRC" ]; then
+    archive_file "$SUBTASK_SRC" "$ARCHIVE_DIR/subtask-plan-${DATE_STAMP}-${BRANCH_SLUG}.yaml"
+else
+    echo "[WARN] Missing expected artefact: $SUBTASK_SRC"
 fi
 
 exit 0
