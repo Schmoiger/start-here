@@ -1018,3 +1018,70 @@ def test_extract_effort_from_transcript_and_inject_on_commit_msg(tmp_path: Path)
     )
     text = msg.read_text(encoding="utf-8")
     assert "model=gemini-4-hydrogen effort=medium tokens=10.0K/500" in text
+
+
+def test_effort_extraction_for_copilot_claude_and_cline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Copilot: reads reasoningEffort / effort suffix from chatSessions/*.jsonl
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    ws_storage = tmp_path / "vscode_ws" / "abc123"
+    chat_dir = ws_storage / "chatSessions"
+    chat_dir.mkdir(parents=True)
+    (ws_storage / "workspace.json").write_text(json.dumps({"folder": f"file://{repo}"}))
+    (chat_dir / "s1.jsonl").write_text(
+        json.dumps(
+            {
+                "metadata": {
+                    "promptTokens": 100,
+                    "outputTokens": 20,
+                    "resolvedModel": "claude-sonnet",
+                    "reasoningEffort": "high",
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    copilot = _mod.CopilotExtractor()
+    copilot.search_dirs = [str(tmp_path / "vscode_ws")]
+    c_res = copilot.extract_delta(str(repo), {})
+    assert c_res.effort == "high"
+    assert c_res.model == "claude-sonnet"
+
+    # Claude Code: reads message.model and effort from ~/.claude/projects/<mangled>/
+    fake_home = tmp_path / "home"
+    mangled = str(repo).replace("/", "-")
+    claude_sess = fake_home / ".claude" / "projects" / mangled / "sess-1"
+    claude_sess.mkdir(parents=True)
+    (claude_sess / "events.jsonl").write_text(
+        json.dumps(
+            {
+                "effort": "medium",
+                "message": {"model": "claude-sonnet-4", "usage": {"input_tokens": 50, "output_tokens": 10}},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("HOME", str(fake_home))
+    cl_res = _mod.ClaudeExtractor().extract_delta(str(repo), {})
+    assert cl_res.effort == "medium"
+    assert cl_res.model == "claude-sonnet-4"
+
+    # Cline: reads reasoningEffort from session meta JSON
+    cline_home = tmp_path / "cline"
+    monkeypatch.setenv("CLINE_DATA_DIR", str(cline_home))
+    sdir = _make_cline_session(cline_home, "c1", str(repo), [])
+    meta_path = sdir / "c1.json"
+    meta = json.loads(meta_path.read_text())
+    meta["reasoningEffort"] = "low"
+    meta_path.write_text(json.dumps(meta))
+    (sdir / "c1.messages.json").write_text(
+        json.dumps(
+            [{"role": "assistant", "metrics": {"inputTokens": 40, "outputTokens": 5}}]
+        )
+    )
+    cline_res = _mod.ClineExtractor().extract_delta(str(repo), {})
+    assert cline_res.effort == "low"

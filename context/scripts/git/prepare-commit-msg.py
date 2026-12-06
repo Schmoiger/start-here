@@ -182,7 +182,24 @@ class BaseExtractor:
         raise NotImplementedError
 
 
+_VALID_EFFORTS = frozenset({"none", "low", "medium", "high", "max"})
 _EFFORT_SUFFIX_RE = re.compile(r"-(low|medium|high|max)$")
+
+
+def _normalise_effort(raw: Any) -> Optional[str]:
+    """Return a canonical effort level if `raw` is a recognised effort string."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    return cleaned if cleaned in _VALID_EFFORTS else None
+
+
+def _extract_effort_from_model(model: Optional[str]) -> Optional[str]:
+    """Extract a trailing `-(low|medium|high|max)` effort suffix from a model id."""
+    if not isinstance(model, str):
+        return None
+    m = _EFFORT_SUFFIX_RE.search(model.strip().lower())
+    return m.group(1) if m else None
 
 
 def _extract_effort_from_transcript(db_path: str, session_id: str) -> Optional[str]:
@@ -210,10 +227,9 @@ def _extract_effort_from_transcript(db_path: str, session_id: str) -> Optional[s
         except json.JSONDecodeError:
             continue
         model_val = obj.get("model")
-        if isinstance(model_val, str):
-            m = _EFFORT_SUFFIX_RE.search(model_val.strip().lower())
-            if m:
-                return m.group(1)
+        effort = _extract_effort_from_model(model_val)
+        if effort:
+            return effort
     return None
 
 
@@ -414,6 +430,7 @@ class CopilotExtractor(BaseExtractor):
         delta_out = 0
         delta_thinking = 0
         resolved_model = None
+        resolved_effort: Optional[str] = None
 
         try:
             with open(session_path, "r", encoding="utf-8") as f:
@@ -426,7 +443,7 @@ class CopilotExtractor(BaseExtractor):
 
                         # Recursive search for token usage metrics
                         def scan(obj: Any):
-                            nonlocal delta_in, delta_out, delta_thinking, resolved_model
+                            nonlocal delta_in, delta_out, delta_thinking, resolved_model, resolved_effort
                             if isinstance(obj, dict):
                                 if "promptTokens" in obj and isinstance(obj["promptTokens"], int):
                                     delta_in += obj["promptTokens"]
@@ -448,6 +465,10 @@ class CopilotExtractor(BaseExtractor):
                                     and not resolved_model
                                 ):
                                     resolved_model = obj["modelId"]
+                                for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+                                    eff = _normalise_effort(obj.get(effort_key))
+                                    if eff:
+                                        resolved_effort = eff
 
                                 for v in obj.values():
                                     scan(v)
@@ -468,6 +489,7 @@ class CopilotExtractor(BaseExtractor):
             thinking_tokens=delta_thinking,
             model=resolved_model or "copilot",
             runtime="copilot",
+            effort=resolved_effort or _extract_effort_from_model(resolved_model),
             watermark_updates={
                 "session_id": session_id,
                 "offset": new_offset,
@@ -529,6 +551,8 @@ class ClaudeExtractor(BaseExtractor):
 
         delta_in = 0
         delta_out = 0
+        resolved_model: Optional[str] = None
+        resolved_effort: Optional[str] = None
         new_offsets = dict(file_offsets)
 
         for fpath in jsonl_files:
@@ -541,14 +565,23 @@ class ClaudeExtractor(BaseExtractor):
                             continue
                         try:
                             entry = json.loads(line)
-                            usage = entry.get("message", {}).get("usage", {})
-                            if usage:
-                                delta_in += (
-                                    usage.get("input_tokens", 0)
-                                    + usage.get("cache_creation_input_tokens", 0)
-                                    + usage.get("cache_read_input_tokens", 0)
-                                )
-                                delta_out += usage.get("output_tokens", 0)
+                            msg_obj = entry.get("message", {}) if isinstance(entry, dict) else {}
+                            if isinstance(msg_obj, dict):
+                                if isinstance(msg_obj.get("model"), str):
+                                    resolved_model = msg_obj["model"]
+                                usage = msg_obj.get("usage", {})
+                                if usage:
+                                    delta_in += (
+                                        usage.get("input_tokens", 0)
+                                        + usage.get("cache_creation_input_tokens", 0)
+                                        + usage.get("cache_read_input_tokens", 0)
+                                    )
+                                    delta_out += usage.get("output_tokens", 0)
+                            if isinstance(entry, dict):
+                                for effort_key in ("effort", "reasoningEffort", "thinkingEffort"):
+                                    eff = _normalise_effort(entry.get(effort_key))
+                                    if eff:
+                                        resolved_effort = eff
                         except (json.JSONDecodeError, AttributeError):
                             continue
                     new_offsets[fpath] = f.tell()
@@ -558,8 +591,9 @@ class ClaudeExtractor(BaseExtractor):
         return ExtractionResult(
             tokens_in=delta_in,
             tokens_out=delta_out,
-            model="claude",
+            model=resolved_model or "claude",
             runtime="claude-code",
+            effort=resolved_effort or _extract_effort_from_model(resolved_model),
             watermark_updates={
                 "session_id": session_id,
                 "file_offsets": new_offsets,
@@ -692,6 +726,11 @@ class ClineExtractor(BaseExtractor):
         delta_out = 0
         delta_thinking = 0
         resolved_model: Optional[str] = None
+        resolved_effort: Optional[str] = None
+        for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+            eff = _normalise_effort(meta.get(effort_key))
+            if eff:
+                resolved_effort = eff
         max_idx = last_idx
 
         for idx, msg in enumerate(messages):
@@ -700,6 +739,10 @@ class ClineExtractor(BaseExtractor):
             max_idx = idx
             if not isinstance(msg, dict) or msg.get("role") != "assistant":
                 continue
+            for effort_key in ("reasoningEffort", "thinkingEffort", "effort"):
+                eff = _normalise_effort(msg.get(effort_key))
+                if eff:
+                    resolved_effort = eff
             model_info = msg.get("modelInfo")
             if resolved_model is None and isinstance(model_info, dict) and model_info.get("id"):
                 resolved_model = model_info.get("id")
@@ -728,12 +771,14 @@ class ClineExtractor(BaseExtractor):
                 "reasoningTokens", 0
             )
 
+        effective_model = resolved_model or declared_model or "cline"
         return ExtractionResult(
             tokens_in=delta_in,
             tokens_out=delta_out,
             thinking_tokens=delta_thinking,
-            model=resolved_model or declared_model or "cline",
+            model=effective_model,
             runtime="cline",
+            effort=resolved_effort or _extract_effort_from_model(effective_model),
             watermark_updates={
                 "session_id": session_id,
                 "last_idx": max_idx,
