@@ -288,6 +288,55 @@ def render_agents_and_tokens_section(rows: Sequence[AgentMetricsRow]) -> str:
     return "\n".join(lines)
 
 
+def render_rolled_up_trailer(
+    model_rows: Sequence[ModelMetricsRow],
+    agent_rows: Sequence[AgentMetricsRow],
+) -> str | None:
+    """Render a rolled-up `Agent-Session:` trailer summarising all PR models and agents."""
+    if not model_rows and not agent_rows:
+        return None
+
+    tools = ",".join(sorted({r.runtime for r in model_rows if r.runtime})) or "unknown"
+    models = ",".join(sorted({r.model for r in model_rows if r.model})) or "unknown"
+    agents = ",".join(r.agent for r in agent_rows if r.agent) or "unknown"
+
+    total_in = sum(r.tokens_in for r in model_rows) if model_rows else sum(r.tokens_in for r in agent_rows)
+    total_out = (
+        sum(r.tokens_out for r in model_rows) if model_rows else sum(r.tokens_out for r in agent_rows)
+    )
+    parts = [
+        f"Agent-Session: tool={tools}",
+        f"model={models}",
+        f"agents={agents}",
+        f"tokens={format_token_count(total_in)}/{format_token_count(total_out)}",
+    ]
+
+    agent_entries = [
+        f"{r.agent}:{format_token_count(r.tokens_in)}/{format_token_count(r.tokens_out)}"
+        for r in agent_rows
+        if r.tokens_in > 0 or r.tokens_out > 0
+    ]
+    if agent_entries:
+        parts.append(f"agent-tokens={','.join(agent_entries)}")
+
+    total_calls = sum(r.decision_calls for r in model_rows)
+    total_usd = sum(r.decision_usd for r in model_rows)
+    if total_calls > 0:
+        parts.append(f"decisions={total_calls}/${total_usd:.3f}")
+
+    return " ".join(parts)
+
+
+def replace_rolled_up_trailer(pr_body: str, trailer: str | None) -> str:
+    """Replace an existing `Agent-Session:` line in `pr_body`, or append it at the end."""
+    if not trailer:
+        return pr_body
+    pattern = re.compile(r"^Agent-Session: .*$", flags=re.MULTILINE)
+    if pattern.search(pr_body):
+        return pattern.sub(trailer, pr_body, count=1)
+    return pr_body.rstrip() + "\n\n" + trailer + "\n"
+
+
 def replace_agents_and_tokens_section(pr_body: str, section_md: str) -> str:
     """Replace `### Agents & Tokens` in a PR body, or insert after `### Models & Tokens`."""
     pattern = re.compile(
@@ -365,9 +414,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     agent_rows = aggregate_agent_tokens(proc.stdout, uncommitted_delta=uncommitted)
     models_md = render_models_and_tokens_section(rows)
     agents_md = render_agents_and_tokens_section(agent_rows)
+    trailer = render_rolled_up_trailer(rows, agent_rows)
 
     if not args.pr:
-        print(f"{models_md}\n\n{agents_md}")
+        output_parts = [models_md, agents_md]
+        if trailer:
+            output_parts.append(trailer)
+        print("\n\n".join(output_parts))
         return 0
 
     view_proc = subprocess.run(
@@ -378,6 +431,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     updated_body = replace_models_and_tokens_section(view_proc.stdout, models_md)
     updated_body = replace_agents_and_tokens_section(updated_body, agents_md)
+    updated_body = replace_rolled_up_trailer(updated_body, trailer)
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as tmp:
         tmp.write(updated_body)
         tmp_path = Path(tmp.name)

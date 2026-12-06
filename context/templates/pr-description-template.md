@@ -56,4 +56,6 @@
 
 ---
 <runtime-footer>: insert the correct runtime here (e.g., `[Claude Code](https://claude.ai/code)`, `[GitHub Copilot](https://github.com/features/copilot)`, `[Google Gemini](https://gemini.google.com)`, `[OpenAI Codex](https://openai.com/codex)`, `[Cline](https://cline.bot)`). Do not hard-code.
+
+Agent-Session: tool=<tools> model=<models> agents=<agents> tokens=<total_in>/<total_out> agent-tokens=<agent>:<in>/<out>[,...]
 ```
