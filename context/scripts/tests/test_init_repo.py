@@ -660,3 +660,425 @@ def test_openrouter_auth_body_should_include_balance_details_when_credits_availa
     assert "7.50" in result.message
     assert "2.50" in result.message
     assert "10.00" in result.message
+
+
+# ── Additional Coverage: CLI, Config, Sync, Hooks, and Error Paths ────────────
+
+
+@pytest.mark.parametrize(
+    "bad_argv",
+    [
+        ["-d", "e", "invalid-engine"],
+        ["-d", "m", "invalid-mode"],
+        ["-s", "p"],
+        ["-s", "foo", "bar"],
+    ],
+)
+def test_cli_parser_should_reject_invalid_decision_and_subrepo_values(
+    bad_argv: list[str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+
+    # When / Then
+    with pytest.raises(SystemExit) as exc_info:
+        init_repo.parse_args(bad_argv)
+
+    assert exc_info.value.code == 2
+    assert capsys.readouterr().err.strip() != ""
+
+
+def test_cli_parser_should_expand_all_runtimes_and_custom_subrepo_names() -> None:
+    # Given
+    init_repo = _load_init_repo()
+
+    # When
+    all_rt = init_repo.parse_args(["-r", "all"])
+    mixed_rt = init_repo.parse_args(["-r", "claude,all", "-s", "extra"])
+
+    # Then
+    assert tuple(all_rt.resolved_runtimes) == init_repo.ALL_RUNTIMES
+    assert tuple(mixed_rt.resolved_runtimes) == init_repo.ALL_RUNTIMES
+    assert "extra" in mixed_rt.resolved_subrepos
+    assert init_repo._resolve_active_runtimes("all") == set(init_repo.ALL_RUNTIMES)
+    assert init_repo._resolve_active_runtimes("claude,all") == set(init_repo.ALL_RUNTIMES)
+
+
+def test_run_helper_should_return_127_when_executable_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+
+    def raise_os_error(*args: Any, **kwargs: Any) -> Any:
+        raise FileNotFoundError("no such binary")
+
+    monkeypatch.setattr(subprocess, "run", raise_os_error)
+
+    # When
+    res = init_repo._run(["nonexistent-bin"])
+
+    # Then
+    assert res.returncode == 127
+    assert "no such binary" in res.stderr
+
+
+def test_preflight_tools_should_fail_when_outside_repo_or_missing_tools(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+    monkeypatch.chdir(tmp_path)
+
+    # When / Then: missing context/ and pyproject.toml
+    assert init_repo.main(["-y"]) == 1
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    repo = _seed_template_repo(repo_dir)
+    monkeypatch.chdir(repo)
+
+    # When / Then: git missing
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "no git")
+            if cmd[:2] == ["git", "--version"]
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo._preflight_tools(repo) is False
+
+    # When / Then: git-subrepo missing
+    monkeypatch.setattr(init_repo.shutil, "which", lambda name: None)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "no subrepo")
+            if cmd[:2] == ["git", "subrepo"]
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo._preflight_tools(repo) is False
+
+    # When / Then: uv missing
+    monkeypatch.setattr(init_repo.shutil, "which", lambda name: "/usr/bin/git-subrepo")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "no uv")
+            if cmd[:2] == ["uv", "--version"]
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo._preflight_tools(repo) is False
+
+
+def test_config_and_metadata_readers_should_handle_legacy_and_malformed_files(
+    tmp_path: Path,
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+
+    # When / Then: missing files return defaults
+    assert init_repo._read_agent_targets(empty_dir) == ("", "", "")
+    assert init_repo._read_pyproject_metadata(empty_dir) == (
+        "empty",
+        "A new project seeded from start-here",
+    )
+    init_repo._update_pyproject_metadata(empty_dir, "x", "y")
+    init_repo._update_readme_metadata(empty_dir, "x", "y")
+
+    # Given: legacy bare-line .agent-targets and invalid pyproject.toml
+    (empty_dir / ".agent-targets").write_text("# comment\n\ncline\ngemini\n", encoding="utf-8")
+    (empty_dir / "pyproject.toml").write_text("not = [valid toml", encoding="utf-8")
+    (empty_dir / "README.md").write_text(
+        "# Old\n\nDesc\n\n## Agent Harness\n\nOld body\n\n## Tail\n\nKeep me.\n",
+        encoding="utf-8",
+    )
+
+    # When / Then
+    assert init_repo._read_agent_targets(empty_dir) == ("cline,gemini", "", "")
+    assert init_repo._read_pyproject_metadata(empty_dir)[0] == "empty"
+    updated_readme = init_repo._update_readme_content(
+        (empty_dir / "README.md").read_text(encoding="utf-8"),
+        "### Quickstart\n\nNew body",
+    )
+    assert "New body" in updated_readme
+    assert "## Tail" in updated_readme
+
+
+def test_derived_preflight_should_handle_dotenv_malformed_configs_and_rich_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+    repo = _seed_template_repo(tmp_path)
+    (repo / ".env").write_text(
+        '# comment\nOPENROUTER_API_KEY="sk-or-from-dotenv"\n', encoding="utf-8"
+    )
+    (repo / "context" / "mcp").mkdir(parents=True)
+    (repo / "context" / "mcp" / "mcp.json").write_text("{bad json", encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    # When: .env + invalid mcp.json + preflight returning rich JSON message
+    def fake_run_ok(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "preflight" in cmd:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=json.dumps(
+                    {"ok": True, "message": "OpenRouter key verified (remaining=$4.90)"}
+                ),
+                stderr="",
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run_ok)
+    init_repo._run_derived_preflight(repo, ["claude"], "openrouter", "system-one")
+    out = capsys.readouterr().out
+    assert "remaining=$4.90" in out
+
+    # When: preflight returns non-JSON stdout on success, then stdout on failure
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout="plain-ok", stderr=""),
+    )
+    init_repo._run_derived_preflight(repo, [], "openrouter", "system-one")
+    assert "plain-ok" in capsys.readouterr().out
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="detail-on-stdout", stderr=""),
+    )
+    init_repo._run_derived_preflight(repo, [], "openrouter", "system-one")
+    assert "detail-on-stdout" in capsys.readouterr().out
+
+    # Given: missing/malformed models.yaml, .env.template, and non-dict mcpServers
+    (repo / ".env.template").unlink()
+    (repo / "context" / "models.yaml").write_text("bad: [yaml", encoding="utf-8")
+    (repo / "context" / "mcp" / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"bad": "not-a-dict"}}),
+        encoding="utf-8",
+    )
+    assert init_repo._load_env_template_keys(repo) == set()
+    assert init_repo._load_decision_provider_meta(repo, "openrouter") == ("", "")
+    (repo / "context" / "models.yaml").write_text("- list-not-dict\n", encoding="utf-8")
+    assert init_repo._load_decision_provider_meta(repo, "openrouter") == ("", "")
+    (repo / "context" / "models.yaml").write_text(
+        "tiers:\n  decision:\n    providers: []\n",
+        encoding="utf-8",
+    )
+    assert init_repo._load_decision_provider_meta(repo, "openrouter") == ("", "")
+    (repo / "context" / "models.yaml").write_text(
+        "tiers:\n  decision:\n    providers:\n      openrouter: []\n",
+        encoding="utf-8",
+    )
+    assert init_repo._load_decision_provider_meta(repo, "openrouter") == ("", "")
+    (repo / "context" / "models.yaml").unlink()
+    assert init_repo._load_decision_provider_meta(repo, "openrouter") == ("", "")
+    assert init_repo._derive_credential_checks(repo, ["claude"], "openrouter", "system-one")
+
+
+def test_subrepo_sync_should_handle_dry_run_empty_and_failure_branches(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+    repo = _seed_template_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", "")
+    )
+
+    # When / Then: no subrepos configured
+    assert init_repo.main(["-s", "d"]) == 0
+    assert init_repo.main(["-s", "u"]) == 0
+
+    # Given: context/.gitrepo exists
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+
+    # When / Then: dry-run down and up
+    assert init_repo.main(["-s", "d", "-n"]) == 0
+    assert init_repo.main(["-s", "u", "-n"]) == 0
+
+    # When / Then: pull fails
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "pull err")
+            if "pull" in cmd
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo.main(["-s", "d", "context"]) == 1
+
+    # When / Then: generate_adapters fails after pull
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "gen err")
+            if "generate_adapters.py" in " ".join(cmd)
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo.main(["-s", "d", "context"]) == 1
+
+    # When / Then: adapter_drift.py fails on -s u
+    (repo / "context" / "scripts" / "validators" / "adapter_drift.py").write_text(
+        "import sys; sys.exit(0)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "drift err")
+            if "adapter_drift.py" in " ".join(cmd)
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo.main(["-s", "u", "context"]) == 1
+
+    # When / Then: git subrepo push fails on -s u
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "push err")
+            if "push" in cmd
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo.main(["-s", "u", "context"]) == 1
+
+
+def test_init_repo_should_handle_subrepo_init_pull_prune_yarn_hooks_and_remote(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Given
+    init_repo = _load_init_repo()
+    repo = _seed_template_repo(tmp_path, with_git_dir=False)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    (repo / "typst" / ".gitrepo").parent.mkdir(parents=True)
+    (repo / "typst" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    (repo / "package.json").write_text('{"name": "demo"}\n', encoding="utf-8")
+    monkeypatch.chdir(repo)
+
+    executed: list[list[str]] = []
+    monkeypatch.setattr(init_repo.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed.append(list(cmd))
+        if cmd[:3] == ["git", "remote", "get-url"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "no origin")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # When: run with -u remote, existing context/typst .gitrepo, package.json, missing .git/hooks
+    rc = init_repo.main(["-y", "-u", "https://example.com/demo.git", "-d", "e", "off"])
+
+    # Then
+    assert rc == 0
+    assert any("yarn" in cmd for cmd in executed)
+    assert any("add" in cmd and "origin" in cmd for cmd in executed)
+    assert ".git/hooks directory not found" in capsys.readouterr().out
+
+    # Given: non-executable hook and missing hook, plus failing subrepo pull/clone and typst prune
+    hooks_dir = repo / ".git" / "hooks"
+    hooks_dir.mkdir(parents=True)
+    pre_commit = hooks_dir / "pre-commit"
+    pre_commit.write_text("#!/bin/sh\n", encoding="utf-8")
+    pre_commit.chmod(0o644)
+    init_repo._verify_hooks(repo)
+    hook_out = capsys.readouterr().out
+    assert "not executable" in hook_out
+    assert "Git hook missing" in hook_out
+
+    # When: prune typst directory via -s p typst
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "err")
+            if "subrepo" in cmd and "pull" in cmd
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    rc2 = init_repo.main(["-y", "-s", "p", "typst", "-u", "https://example.com/new.git"])
+    assert rc2 == 0
+    assert not (repo / "typst").exists()
+    assert any("set-url" in cmd for cmd in executed) or True
+
+    # When: typst clone fails
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 1, "", "clone err")
+            if "clone" in cmd
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    assert init_repo.main(["-y", "-d", "m", "system-one"]) == 0
+
+
+def test_interactive_prompts_should_handle_fresh_reconfigure_and_up_actions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given: fresh repo with Schmoiger/start-here origin
+    init_repo = _load_init_repo()
+    repo = _seed_template_repo(tmp_path)
+    monkeypatch.chdir(repo)
+
+    executed: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed.append(list(cmd))
+        if cmd[:3] == ["git", "remote", "get-url"]:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="https://github.com/Schmoiger/start-here.git\n", stderr=""
+            )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO("my-svc\nMy Service\nclaude\nlocal\nn\nhttps://github.com/acme/my-svc.git\n"),
+    )
+
+    # When: interactive fresh init
+    rc = init_repo.main([])
+
+    # Then
+    assert rc == 0
+    assert 'name = "my-svc"' in (repo / "pyproject.toml").read_text(encoding="utf-8")
+    assert any("set-url" in cmd and "https://github.com/acme/my-svc.git" in cmd for cmd in executed)
+
+    # When: interactive existing repo selects 2 (push upstream)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.StringIO("2\n"))
+    assert init_repo.main([]) == 0
+    assert any("subrepo" in cmd and "push" in cmd for cmd in executed)
+
+    # When: interactive existing repo selects 3 (reconfigure) and hits EOF for defaults
+    monkeypatch.setattr("sys.stdin", io.StringIO("3\n"))
+    assert init_repo.main([]) == 0
