@@ -6,6 +6,7 @@
 [ ] Add projection to OpenRouter runtime e.g. new telemetry location
 [ ] Update harness to work with Intent Driven Design
 [ ] Build model routing. At the moment, whilst the harness recognises different models for different tasks, if Cline harness is used they all route through the single chosen model.
+[ ] Refactor root `init.sh` into a thin ~20-line bootstrap shim that ensures `uv` / `context/` exist and delegates `"$@"` verbatim to a pure-Python `context/scripts/setup/init_repo.py` distributed via `git-subrepo`, removing Python-in-Bash and eliminating child-repo `init.sh` drift.
 
 ## Done
 
