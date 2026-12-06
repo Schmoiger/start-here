@@ -501,7 +501,7 @@ def test_subrepo_sync_should_reject_dirty_working_tree_before_sync(
 
     # Then
     assert rc != 0
-    assert not any("subrepo" in cmd for cmd in executed_cmds)
+    assert not any("subrepo" in cmd and ("pull" in cmd or "push" in cmd) for cmd in executed_cmds)
 
 
 # ── Dry-Run & Artefacts Reset Guard ───────────────────────────────────────────

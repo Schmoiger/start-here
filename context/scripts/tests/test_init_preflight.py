@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -245,6 +246,8 @@ def _clean_env(
     env.pop("OPENROUTER_API_KEY", None)
     env.pop("OPENROUTER_PREFLIGHT_URL", None)
     env.pop("VIRTUAL_ENV", None)
+    env.setdefault("UV_PROJECT_ENVIRONMENT", sys.prefix)
+    env.setdefault("UV_NO_SYNC", "1")
     env.setdefault("UV_OFFLINE", "1")
     if stub_bin is not None:
         env["PATH"] = f"{stub_bin}{os.pathsep}{env.get('PATH', '')}"
