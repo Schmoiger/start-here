@@ -35,8 +35,8 @@
 
 | ID | Priority | Status | Blocked By | Task |
 | :--- | :--- | :--- | :--- | :--- |
-| INIT-001 | critical | pending | - | TDD RED: Author unit tests in `context/scripts/tests/test_init_repo.py` covering CLI parsing, config resolution, `.agent-targets`, `Sys1` pre-flight, subrepo sync, pruning, hooks, and metadata updates |
-| INIT-002 | critical | pending | INIT-001 | Implement `context/scripts/setup/init_repo.py` migrating all 7 steps from `init.sh` to typed, modular Python |
+| INIT-001 | critical | completed | - | TDD RED: Author unit tests in `context/scripts/tests/test_init_repo.py` covering CLI parsing, config resolution, `.agent-targets`, `Sys1` pre-flight, subrepo sync, pruning, hooks, and metadata updates |
+| INIT-002 | critical | in_progress | INIT-001 | Implement `context/scripts/setup/init_repo.py` migrating all 7 steps from `init.sh` to typed, modular Python |
 | INIT-003 | high | pending | INIT-002 | Replace root `init.sh` with the ~20-line thin bootstrap shim delegating `"$@"` to `context/scripts/setup/init_repo.py` |
 | INIT-004 | high | pending | INIT-003 | Verify end-to-end parity (`test_init_repo.py`, `test_init_preflight.py`, `ruff`, full `context/scripts/tests/` suite) |
 | INIT-005 | medium | pending | INIT-004 | Update `context/scripts/README.md`, `context/README.md`, `context/docs/agentic-framework-reference.md`, and mark task complete in `artefacts/build/todo-harness.md` |
