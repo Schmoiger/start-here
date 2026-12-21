@@ -18,7 +18,7 @@ require_git_subrepo() {
 
 if [[ ! -d "context" ]]; then
   require_git_subrepo
-  git subrepo clone https://github.com/Schmoiger/agents-framework.git context -b main
+  git subrepo clone https://github.com/Schmoiger/agents-framework.git context -b main -m $'chore(subrepo): clone context\n\nClone upstream context subrepo.'
 elif [[ ! -f "context/scripts/setup/init_repo.py" ]]; then
   echo "context/scripts/setup/init_repo.py not found in existing context/." >&2
   if [[ ! -f "context/.gitrepo" ]]; then
@@ -33,7 +33,7 @@ elif [[ ! -f "context/scripts/setup/init_repo.py" ]]; then
       echo "Error: Working tree has uncommitted changes. Commit or stash (e.g. init.sh) before pulling context/." >&2
       exit 1
     fi
-    git subrepo pull context
+    git subrepo pull context -m $'chore(subrepo): pull context\n\nPull latest upstream context subrepo.'
   else
     echo "Skipped pulling context/. Run 'git subrepo pull context' when ready, then re-run ./init.sh." >&2
     exit 1

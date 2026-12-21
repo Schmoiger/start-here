@@ -416,6 +416,46 @@ def test_subrepo_down_should_pull_and_regenerate_adapters_when_clean(
     assert any("generate_adapters.py" in " ".join(cmd) for cmd in executed_cmds)
 
 
+def test_subrepo_pull_and_clone_should_pass_valid_conventional_commit_messages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from context.scripts.validators.workspace_conventions import validate_commit_message
+
+    # Given
+    repo = _seed_template_repo(tmp_path, with_agent_targets=True)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    init_repo = _load_init_repo()
+
+    executed_cmds: list[list[str]] = []
+
+    # io-boundary: stub git/uv subprocesses
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # When: pull context via -s d and clone typst via init sync
+    rc = init_repo.main(["-s", "d", "context"])
+    init_repo._sync_subrepos_for_init(repo, ("context", "typst"))
+
+    # Then: every git subrepo pull/clone command passes -m with a valid commit message
+    assert rc == 0
+    subrepo_cmds = [
+        cmd
+        for cmd in executed_cmds
+        if cmd[:2] == ["git", "subrepo"] and cmd[2] in {"pull", "clone"}
+    ]
+    assert len(subrepo_cmds) >= 3
+    for cmd in subrepo_cmds:
+        assert "-m" in cmd
+        msg = cmd[cmd.index("-m") + 1]
+        ok, err = validate_commit_message(msg)
+        assert ok, f"Invalid commit message for {cmd}: {err}"
+
+
 def test_subrepo_up_should_abort_without_push_when_drift_or_tests_fail(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
