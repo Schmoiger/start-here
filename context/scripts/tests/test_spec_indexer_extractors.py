@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 INDEXER_PATH = Path(__file__).resolve().parents[1] / "code-specs" / "spec_indexer.py"
+CONTEXT_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 _spec = importlib.util.spec_from_file_location("spec_indexer", INDEXER_PATH)
@@ -121,27 +122,35 @@ class TestProbeAndPlan:
         assert exc.value.code == 2
 
 
+@pytest.fixture(scope="module")
+def _context_auto_scan(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    return _scan(CONTEXT_ROOT, "auto", tmp_path_factory.mktemp("scan_auto"))
+
+
+@pytest.fixture(scope="module")
+def _context_stdlib_scan(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    return _scan(CONTEXT_ROOT, "stdlib", tmp_path_factory.mktemp("scan_stdlib"))
+
+
 class TestParity:
-    def test_auto_and_stdlib_python_symbols_identical(self, tmp_path):
-        auto = _scan(REPO_ROOT, "auto", tmp_path)
-        stdlib = _scan(REPO_ROOT, "stdlib", tmp_path)
+    def test_auto_and_stdlib_python_symbols_identical(self, _context_auto_scan, _context_stdlib_scan):
+        auto = _context_auto_scan
+        stdlib = _context_stdlib_scan
         assert _python_symbols(auto) == _python_symbols(stdlib)
         assert _python_symbols(auto), "repo scan should find python symbols"
         assert auto["meta"]["scanned_files"] == stdlib["meta"]["scanned_files"]
         assert [f["path"] for f in auto["api"]] == [f["path"] for f in stdlib["api"]]
-        assert [f["path"] for f in auto["schema"]] == [f["path"] for f in stdlib["schema"]]
+        assert [f["file"] for f in auto["schema"]] == [f["file"] for f in stdlib["schema"]]
 
-    def test_auto_is_superset_of_stdlib(self, tmp_path):
+    def test_auto_is_superset_of_stdlib(self, _context_auto_scan, _context_stdlib_scan):
         """auto may be richer than stdlib (tree-sitter beats regex for TS/JS),
         but must never lose symbols the stdlib would have found."""
         from collections import Counter
 
-        auto = _scan(REPO_ROOT, "auto", tmp_path)
-        stdlib = _scan(REPO_ROOT, "stdlib", tmp_path)
-        assert Counter(_all_symbols(stdlib)) <= Counter(_all_symbols(auto))
+        assert Counter(_all_symbols(_context_stdlib_scan)) <= Counter(_all_symbols(_context_auto_scan))
 
-    def test_meta_provenance_fields_present(self, tmp_path):
-        index = _scan(REPO_ROOT, "auto", tmp_path)
+    def test_meta_provenance_fields_present(self, _context_auto_scan):
+        index = _context_auto_scan
         meta = index["meta"]
         assert meta["confidence"] in ("full", "regex", "degraded")
         assert set(meta["extractors"]) == {

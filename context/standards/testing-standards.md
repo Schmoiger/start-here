@@ -90,6 +90,13 @@ Thresholds are enforced **per service** (not aggregated across services).
 
 - **Concessioned Tests**: Permitted only for unavailable external dependencies, known bugs with a tracking ticket, TDD RED tests, or platform-specific tests. Never skip tests for convenience, flakiness, or to inflate coverage.
 - **Gap Documentation (`{service}/artefacts/test-gaps.md`)**: Record each gap or concessioned test with module/location, marker, reason, mitigation, and tracking ticket.
+- **Active Production Scope**: Phase coverage thresholds (90% / 94% / 97%) apply to **active production code**; dormant or legacy modules (for example, retired backend adapters retained only for optional fallback and gated behind skipped markers such as `@pytest.mark.supabase`) should be excluded from the active coverage denominator rather than masking active coverage or triggering false waivers.
+
+### Over-Coverage and Diminishing Returns
+
+- Stop adding unit tests once the active phase threshold (90% / 94% / 97%) is met and critical/edge paths are covered; do not chase 99–100%.
+- Do not write standalone unit tests for trivial code (Pydantic field existence, simple getters/pass-throughs, re-exports, or framework wiring already exercised by integration tests).
+- Flag test/source LOC ratios above 2.0× during review as a signal to parameterise, deduplicate, or check for implementation-coupled tests.
 
 ---
 

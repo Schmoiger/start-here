@@ -554,15 +554,14 @@ def test_openrouter_provider_should_fail_preflight_when_api_key_missing(
     [
         (401, {"error": {"message": "Invalid credentials"}}),
         (402, {"error": {"message": "Insufficient credits"}}),
-        (200, {"data": {"limit": 5.0, "usage": 5.0, "limit_remaining": 0.0}}),
     ],
 )
-def test_openrouter_provider_should_fail_preflight_when_auth_rejected_or_credits_exhausted(
+def test_openrouter_provider_should_fail_preflight_when_auth_rejected(
     monkeypatch: pytest.MonkeyPatch,
     status_code: int,
     body: dict[str, Any],
 ) -> None:
-    # Given /api/v1/auth/key returns 401, 402, or zero remaining balance
+    # Given /api/v1/auth/key returns 401 or 402
     from context.scripts.decisions.providers.base import PreflightResult
     from context.scripts.decisions.providers.openrouter import OpenRouterProvider
 
@@ -943,18 +942,18 @@ def test_http_error_extraction_preflight_non_json_and_get_provider_with_models_p
     [
         ("non-json-body", None, True),
         (None, {"data": "not-a-dict"}, True),
-        (None, {"data": {"limit": 10.0, "usage": 10.0}}, False),
+        (None, {"data": {"limit": 10.0, "usage": 10.0}}, True),
         (None, {"data": {"limit": 10.0, "usage": 2.5}}, True),
         (None, {"data": {}}, True),
     ],
 )
-def test_openrouter_preflight_should_handle_limit_usage_fallback_and_non_dict_bodies(
+def test_openrouter_preflight_should_handle_varied_200_bodies_without_credit_check(
     monkeypatch: pytest.MonkeyPatch,
     text_body: str | None,
     json_body: dict[str, Any] | None,
     expected_ok: bool,
 ) -> None:
-    # Given OPENROUTER_API_KEY and /auth/key returning varied balance/body shapes
+    # Given OPENROUTER_API_KEY and /auth/key returning HTTP 200 with varied body shapes
     from context.scripts.decisions.providers.openrouter import OpenRouterProvider
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key-123456")
@@ -966,8 +965,8 @@ def test_openrouter_preflight_should_handle_limit_usage_fallback_and_non_dict_bo
     )
     provider = OpenRouterProvider()
 
-    # When preflight evaluates the /auth/key payload
+    # When preflight checks endpoint reachability
     result = provider.preflight()
 
-    # Then limit-minus-usage zero credits fails preflight while other shapes pass safely
+    # Then HTTP 200 passes preflight regardless of key spend-cap fields
     assert result.ok is expected_ok

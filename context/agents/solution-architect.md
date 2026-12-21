@@ -4,7 +4,7 @@ description: "Designs system architecture, component boundaries, data flow, and 
 model: large
 tools:
   - exa MCP: reference architectures and technology comparison during design
-  - supabase MCP: schema and policy inspection when designing the data model
+  - database MCP / CLI: schema, migration, and query inspection via the project's declared db-platform (e.g. psql/Alembic or Supabase MCP)
 standards:
   - tech-standards.md
   - coding-standards.md

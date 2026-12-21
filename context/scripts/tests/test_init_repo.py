@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from context.scripts.decisions.providers.openrouter import _evaluate_openrouter_auth_body
+from context.scripts.decisions.providers.openrouter import OpenRouterProvider
 
 
 def _load_init_repo() -> ModuleType:
@@ -416,6 +416,46 @@ def test_subrepo_down_should_pull_and_regenerate_adapters_when_clean(
     assert any("generate_adapters.py" in " ".join(cmd) for cmd in executed_cmds)
 
 
+def test_subrepo_pull_and_clone_should_pass_valid_conventional_commit_messages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from context.scripts.validators.workspace_conventions import validate_commit_message
+
+    # Given
+    repo = _seed_template_repo(tmp_path, with_agent_targets=True)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    monkeypatch.chdir(repo)
+    init_repo = _load_init_repo()
+
+    executed_cmds: list[list[str]] = []
+
+    # io-boundary: stub git/uv subprocesses
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # When: pull context via -s d and clone typst via init sync
+    rc = init_repo.main(["-s", "d", "context"])
+    init_repo._sync_subrepos_for_init(repo, ("context", "typst"))
+
+    # Then: every git subrepo pull/clone command passes -m with a valid commit message
+    assert rc == 0
+    subrepo_cmds = [
+        cmd
+        for cmd in executed_cmds
+        if cmd[:2] == ["git", "subrepo"] and cmd[2] in {"pull", "clone"}
+    ]
+    assert len(subrepo_cmds) >= 3
+    for cmd in subrepo_cmds:
+        assert "-m" in cmd
+        msg = cmd[cmd.index("-m") + 1]
+        ok, err = validate_commit_message(msg)
+        assert ok, f"Invalid commit message for {cmd}: {err}"
+
+
 def test_subrepo_up_should_abort_without_push_when_drift_or_tests_fail(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -642,25 +682,29 @@ def test_derived_preflight_should_surface_verbatim_error_without_mutating_agent_
     assert "Invalid credentials" in combined
 
 
-def test_openrouter_auth_body_should_include_balance_details_when_credits_available() -> None:
+def test_openrouter_preflight_should_verify_key_without_credit_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Given
-    payload = {
-        "data": {
-            "limit": 10.0,
-            "usage": 2.5,
-            "limit_remaining": 7.5,
-        }
-    }
+    provider = OpenRouterProvider()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+
+    def fake_http_get_preflight(*args: Any, **kwargs: Any) -> Any:
+        assert "on_success" not in kwargs
+        return type("Result", (), {"ok": True, "http_status": 200, "message": "HTTP 200"})()
+
+    monkeypatch.setattr(
+        "context.scripts.decisions.providers.openrouter.http_get_preflight",
+        fake_http_get_preflight,
+    )
 
     # When
-    result = _evaluate_openrouter_auth_body(payload)
+    result = provider.preflight()
 
     # Then
     assert result.ok is True
     assert result.http_status == 200
-    assert "7.50" in result.message
-    assert "2.50" in result.message
-    assert "10.00" in result.message
+    assert "remaining=" not in result.message
 
 
 # ── Additional Coverage: CLI, Config, Sync, Hooks, and Error Paths ────────────

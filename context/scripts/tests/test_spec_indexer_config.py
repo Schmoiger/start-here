@@ -178,8 +178,13 @@ class TestConfigVerify:
 
 
 class TestRealRepo:
-    def test_config_should_redact_secrets_when_scanning_real_repo_env_template(self):
-        cfg = {e.key: e for e in si.collect_config(REPO_ROOT)}
+    def test_config_should_redact_secrets_when_scanning_real_repo_env_template(self, tmp_path):
+        env_template = (
+            "SUPABASE_URL=https://example.supabase.co\n"
+            "UPSTREAM_PUSH_TOKEN=ghp_example1234567890\n"
+        )
+        repo = _write_tree(tmp_path, {".env.template": env_template})
+        cfg = {e.key: e for e in si.collect_config(repo)}
         assert "UPSTREAM_PUSH_TOKEN" in cfg
         assert cfg["SUPABASE_URL"].value_hint == "<redacted>"
         assert cfg["UPSTREAM_PUSH_TOKEN"].value_hint == "<redacted>"

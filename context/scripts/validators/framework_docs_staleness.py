@@ -31,7 +31,11 @@ def get_staged_files() -> list[str]:
     return [f for f in result.stdout.strip().splitlines() if f]
 
 
-def get_commit_message() -> str:
+def get_commit_message(msg_path: str | None = None) -> str:
+    if msg_path:
+        p = Path(msg_path)
+        if p.exists():
+            return p.read_text()
     msg_file = Path(".git/COMMIT_EDITMSG")
     if msg_file.exists():
         return msg_file.read_text()
@@ -51,7 +55,8 @@ def main() -> None:
     if not context_changes:
         sys.exit(0)
 
-    if BYPASS_MARKER in get_commit_message():
+    msg_path = sys.argv[1] if len(sys.argv) > 1 else None
+    if BYPASS_MARKER in get_commit_message(msg_path):
         print(f"✅ {BYPASS_MARKER} found in commit message — skipping framework docs check")
         print(
             f"[AUDIT] Escape hatch {BYPASS_MARKER} used — record justification in artefacts/build/HANDOFF.md"

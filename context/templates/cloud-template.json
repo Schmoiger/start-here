@@ -1,0 +1,45 @@
+{
+  "cost_delta": {
+    "max_monthly_increase_usd": 5,
+    "max_percent_increase": 15
+  },
+  "environments": {
+    "staging": {
+      "provider": "gcp",
+      "project_id": "<your-gcp-staging-project-id>",
+      "region": "europe-west2",
+      "auth_mode": "gcp_oidc",
+      "db_backend": "postgres",
+      "mq_backend": "postgres",
+      "cors_origins": [
+        "http://localhost:3000",
+        "https://<your-staging-domain>"
+      ],
+      "monthly_budget_usd": 25,
+      "alerts": {
+        "auth_failure_threshold": 20,
+        "iam_or_secret_threshold": 0,
+        "cloudsql_auth_failure_threshold": 5,
+        "cloudrun_5xx_threshold": 10
+      }
+    },
+    "production": {
+      "provider": "gcp",
+      "project_id": "<your-gcp-prod-project-id>",
+      "region": "europe-west2",
+      "auth_mode": "gcp_oidc",
+      "db_backend": "postgres",
+      "mq_backend": "postgres",
+      "cors_origins": [
+        "https://<your-prod-domain>"
+      ],
+      "monthly_budget_usd": 25,
+      "alerts": {
+        "auth_failure_threshold": 20,
+        "iam_or_secret_threshold": 0,
+        "cloudsql_auth_failure_threshold": 5,
+        "cloudrun_5xx_threshold": 10
+      }
+    }
+  }
+}

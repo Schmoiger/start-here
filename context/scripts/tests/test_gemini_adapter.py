@@ -10,6 +10,7 @@ from context.scripts.generators.adapters.core.loader import load_canonical_conte
 from context.scripts.generators.adapters.core.models import CanonicalAgent, CanonicalRule
 from context.scripts.generators.adapters.gemini.generator import (
     generate_gemini_md,
+    generate_rules,
     generate_skills,
 )
 
@@ -183,6 +184,45 @@ class TestGeminiAdapter(unittest.TestCase):
                 re.search(r"\bgemini-pro\b(?!-thinking)", skill_text),
                 f"Stale gemini-pro reference found in {skill_file}",
             )
+
+    def test_generate_rules_sets_antigravity_triggers_and_preserves_body(self):
+        self.context["rules"] = {
+            "bash-environment": CanonicalRule(
+                name="bash-environment",
+                description="Shell safety rules",
+                alwaysApply=True,
+                globs=[],
+                body="# Bash Environment\n\nNever chain git commands.",
+            ),
+            "python-environment": CanonicalRule(
+                name="python-environment",
+                description="Python tooling rules",
+                alwaysApply=False,
+                globs=["**/*.py"],
+                body="# Python Environment\n\nUse uv run.",
+            ),
+        }
+
+        generate_rules(self.context, self.output_dir)
+
+        always_path = self.output_dir / ".agents" / "rules" / "bash-environment.md"
+        scoped_path = self.output_dir / ".agents" / "rules" / "python-environment.md"
+        self.assertTrue(always_path.is_file())
+        self.assertTrue(scoped_path.is_file())
+
+        always_text = always_path.read_text()
+        always_fm = yaml.safe_load(always_text.split("---", 2)[1])
+        self.assertEqual(always_fm["trigger"], "always_on")
+        self.assertEqual(always_fm["description"], "Shell safety rules")
+        self.assertNotIn("globs", always_fm)
+        self.assertIn("Auto-generated", always_text)
+        self.assertIn("Never chain git commands.", always_text)
+
+        scoped_text = scoped_path.read_text()
+        scoped_fm = yaml.safe_load(scoped_text.split("---", 2)[1])
+        self.assertEqual(scoped_fm["trigger"], "model_decision")
+        self.assertNotIn("globs", scoped_fm)
+        self.assertIn("Use uv run.", scoped_text)
 
 
 if __name__ == "__main__":

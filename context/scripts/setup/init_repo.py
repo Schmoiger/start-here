@@ -53,7 +53,7 @@ RUNTIME_ENV_KEYS: dict[str, str] = {
 }
 
 RUNTIME_PRUNE_PATHS: dict[str, tuple[str, ...]] = {
-    "gemini": (".agents/skills", "GEMINI.md"),
+    "gemini": (".agents/skills", ".agents/rules", "GEMINI.md"),
     "claude": (".claude", "CLAUDE.md"),
     "github": (".github/copilot-instructions.md", ".github/instructions", ".github/prompts"),
     "openai": (".openai",),
@@ -485,6 +485,12 @@ def _discover_subrepos(repo_root: Path) -> list[str]:
     return found
 
 
+def _subrepo_commit_msg(action: str, name: str) -> str:
+    """Return a Conventional Commits message with body for git-subrepo operations."""
+    verb = action.capitalize()
+    return f"chore(subrepo): {action} {name}\n\n{verb} upstream {name} subrepo."
+
+
 def _sync_subrepo_down(
     repo_root: Path,
     targets: Sequence[str],
@@ -520,7 +526,10 @@ def _sync_subrepo_down(
 
     for name in resolved_targets:
         _log_info(f"Pulling downstream subrepo '{name}'...")
-        res = _run(["git", "subrepo", "pull", name], cwd=repo_root)
+        res = _run(
+            ["git", "subrepo", "pull", name, "-m", _subrepo_commit_msg("pull", name)],
+            cwd=repo_root,
+        )
         if res.returncode != 0:
             _log_error(f"git subrepo pull {name} failed (exit {res.returncode}).")
             return res.returncode
@@ -1038,7 +1047,13 @@ def _sync_subrepos_for_init(repo_root: Path, subrepos: Sequence[str]) -> None:
     """Synchronise configured subrepos during repository init/refresh."""
     if (repo_root / "context" / ".gitrepo").is_file():
         _log_info("Pulling latest upstream context...")
-        if _run(["git", "subrepo", "pull", "context"], cwd=repo_root).returncode == 0:
+        if (
+            _run(
+                ["git", "subrepo", "pull", "context", "-m", _subrepo_commit_msg("pull", "context")],
+                cwd=repo_root,
+            ).returncode
+            == 0
+        ):
             _log_success("context/ successfully synchronised")
         else:
             _log_warn("git subrepo pull context encountered an issue. Skipping.")
@@ -1046,14 +1061,30 @@ def _sync_subrepos_for_init(repo_root: Path, subrepos: Sequence[str]) -> None:
     if "typst" in subrepos:
         if (repo_root / "typst" / ".gitrepo").is_file():
             _log_info("Pulling latest upstream typst-engine...")
-            if _run(["git", "subrepo", "pull", "typst"], cwd=repo_root).returncode == 0:
+            if (
+                _run(
+                    ["git", "subrepo", "pull", "typst", "-m", _subrepo_commit_msg("pull", "typst")],
+                    cwd=repo_root,
+                ).returncode
+                == 0
+            ):
                 _log_success("typst/ successfully synchronised")
             else:
                 _log_warn("git subrepo pull typst encountered an issue.")
         elif not (repo_root / "typst").is_dir():
             _log_info("Cloning typst-engine subrepo...")
             res = _run(
-                ["git", "subrepo", "clone", SUBREPO_URLS["typst"], "typst", "-b", "main"],
+                [
+                    "git",
+                    "subrepo",
+                    "clone",
+                    SUBREPO_URLS["typst"],
+                    "typst",
+                    "-b",
+                    "main",
+                    "-m",
+                    _subrepo_commit_msg("clone", "typst"),
+                ],
                 cwd=repo_root,
             )
             if res.returncode == 0:

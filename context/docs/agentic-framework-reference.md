@@ -343,7 +343,7 @@ Canonical skills in `context/skills/` are compiled into runtime projections (e.g
 | `database-design.md` | Physical PostgreSQL schema design from the conceptual data model — keys, timestamps, indexes, ER diagram |
 | `documentation.md` | User-facing documentation, API references, and guide generation |
 | `functional-tester.md` | Detroit-school TDD: intent-first, tests before implementation |
-| `gcp-deployment.md` | Terraform validate/plan before apply, staging before production, rollback plan mandatory |
+| `gcp-deployment.md` | Terraform validate/plan before apply, `cloud.json` contract/budget check, staging before production, rollback plan mandatory |
 | `git-subrepo-operations.md` | Procedural guidance for inspecting, pulling, cloning, and gated pushing with git-subrepo |
 | `harness-analyst.md` | Agent-facing harness ownership plus retrospective measurement: workflow efficiency and token economics lenses |
 | `intent-fidelity.md` | Ensures business intent is faithfully captured in requirements, TDD, and tests |
@@ -510,7 +510,7 @@ The framework defines fifteen agents, organised by kind of judgement.
 
 | Agent | Purpose |
 |-------|---------|
-| `devops` | Owns the physical data layer and every deployment target — physical schema design, migrations, Supabase local/staging, and GCP cloud/production |
+| `devops` | Owns the physical data layer and every deployment target — physical schema design, migrations, staging, and cloud/production deployment (parameterised by `db-platform` and `cloud-platform`) |
 | `documentation` | Cleans up, archives, and maintains human-facing documentation |
 | `harness-analyst` | Owns the agent-facing harness (definitions, rules, skills, templates, workflows, validators, generators, model tiering) and reviews process effectiveness, token economics, and model tiering via the workflow-analysis and tokenomics-audit lenses |
 
@@ -596,7 +596,7 @@ Workflows are YAML files in `context/workflows/` that encode phase dependencies,
 | design | `design.yaml` | Discovery through design review; run before build |
 | build | `build.yaml` | Primary TDD loop: plan, red, green, blue, review, regress, docs cleanup |
 | prototype | `prototype.yaml` | Fast iteration, no quality gates; rewrite before production |
-| deploy | `deploy.yaml` | GCP cloud deployment after local verification |
+| deploy | `deploy.yaml` | Cloud deployment after local verification |
 | bugfix | `bugfix.yaml` | Empirical reproduction, diagnosis, fix, verification |
 | full-test | `full-test.yaml` | Complete regression across all modules |
 | content | `content.yaml` | Human-facing writing with personas |
@@ -751,12 +751,12 @@ Cleaning up a prototype takes longer than rewriting it properly. The technical d
 
 ### Deploy (`deploy.yaml`)
 
-Purpose: GCP cloud deployment and deployment review after `build.yaml` has completed local deployment and verification.
+Purpose: Cloud deployment and deployment review for all cloud deployments (`build`, `bugfix`, or standalone infra/config changes) after local verification and tests pass.
 
 | Phase | Agents | Role |
 |-------|--------|------|
-| `gcp-deployment` | `devops` | Terraform, Cloud Run or Firebase Hosting, staging validation, rollback plan under `artefacts/gcp/` |
-| `deployment-review` | `tech-lead` (gate) | Approve production readiness; monitoring and rollback confirmed |
+| `cloud-deployment` | `devops` | Terraform, managed containers/hosting (e.g. Cloud Run or Firebase Hosting when `cloud-platform=gcp`), `cloud.json` budget/monitoring/IAM checks, staging validation, rollback plan under `artefacts/deploy/{cloud-platform}/` (with `artefacts/gcp/` alias when `cloud-platform=gcp`) |
+| `deployment-review` | `tech-lead`, `security-tester` (gate) | Approve production readiness; monitoring, `cloud.json` thresholds, IAM/ingress security, and rollback confirmed |
 
 `quality_gates` in the YAML require tech-lead approval on `deployment-review`. Criteria include deployment success and coverage sign-off as defined in the file (see `deploy.yaml` for thresholds and notes).
 
@@ -1047,13 +1047,14 @@ The `commit-message-template.md` is not only for humans formatting commits: it d
 | `domain-rules-template.yaml` | Template for domain-specific constraints |
 | `handoff-template.md` | Standard agent handoff format |
 | `logging-template.md` | Canonical schema for the session metrics log and per-task interruption logs |
-| `pr-description-template.md` | Standard pull request description format (including `Efficiency`, `Autonomy`, and per-model `Models & Tokens` / `Sys1` rollup) |
+| `pr-description-template.md` | Standard pull request description format (including `Efficiency`, `Autonomy`, `Models & Tokens` / `Sys1` rollup, `Agents & Tokens`, and `Test Results`) |
 | `pr-subrepo-checks-template.yml` | GitHub Actions template for validating `context/` subrepo PRs |
 | `pr-subrepo-push-template.yml` | GitHub Actions template for pushing `context/` subrepo updates upstream |
 | `requirements-harness.md` | Harness-level requirements specification template |
 | `requirements-template.md` | Standard requirements structure |
 | `review-template.md` | Standard review finding format |
 | `settings-local-template.json` | Local runtime permissions and settings template |
+| `cloud-template.json` | Cloud environment, budget, CORS, and alert contract template (`cloud.json`) |
 | `task-prompt-template.md` | Orchestrator prompt scaffold for spawning agents correctly |
 | `tasks-doc-template.md` | Standard task tracking format |
 | `test-dashboard-template.md` | Standard structure for test dashboards |
@@ -1161,7 +1162,7 @@ Validators are pre-commit hooks stored in `context/scripts/validators/`. Each va
 | `workspace_conventions.py` | `workspace-conventions.md` | Commit message format, `Agent-Session` trailer (including optional `decisions=`), `session-log.jsonl` and `decision-log.jsonl` schemas, interruption log schema and one-log-per-task naming, output paths |
 | `tech_writing.py` | `tech-writing.md` | British English spelling (`-ise`, `-our`, `-re`, `licence`, `artefact`), EARS requirements syntax |
 | `ui_dev.py` | `ui-dev.md` | Prohibits `!important`, raw hex colors, multiple CSS files, DaisyUI tokens, Heroicons barrel |
-| `supabase.py` | `supabase-operations.md` (skill) | Supabase import boundary, `schema_migrations` audit row insert in SQL migrations |
+| `supabase.py` | `db-platform` / `supabase-operations.md` | Database import boundary (`supabase` when `db-platform=supabase`; `psycopg`/`asyncpg`/`sqlalchemy`/`supabase` when `db-platform=postgres`), `schema_migrations` audit row insert when `db-platform=supabase` |
 | `testing.py` | `testing.md` | Detroit-school outcome-based assertions, prohibits mock interaction assertions on internal collaborators |
 | `typescript_environment.py` | `typescript-environment.md` | Prohibits `package-lock.json` (enforces `yarn.lock`), strict `tsconfig.json` compiler options, workspaces |
 | `ui_testing.py` | `ui-testing.md` | Prohibits full `puppeteer` (enforces `puppeteer-core`), prohibits `playwright` and `cypress` |
@@ -1188,7 +1189,7 @@ Enforces invariants from `context/rules/ui-dev.md`. Scans frontend source files 
 
 #### `supabase.py`
 
-Enforces invariants from `context/skills/supabase-operations.md` §1. Regex-checks source files to ensure `import supabase`, `from supabase`, or `@supabase/supabase-js` imports only occur within designated database services or stores. Also verifies that SQL migration files under `**/migrations/*.sql` contain an audit row insert into `schema_migrations`.
+Enforces database boundary invariants scoped by `db-platform` in `.agent-targets` (defaulting to `postgres`). When `db-platform=supabase`, enforces `context/skills/supabase-operations.md` §1 import boundaries (`import supabase`, `from supabase`, `@supabase/supabase-js`) and verifies that SQL migration files under `**/migrations/*.sql` contain an audit row insert into `schema_migrations`. When `db-platform=postgres`, enforces single-wrapper import boundaries for `supabase`, `psycopg`, `psycopg2`, `asyncpg`, and `sqlalchemy` (permitted only in designated database services, stores, or migrations) and skips the Supabase-only `schema_migrations` SQL audit check.
 
 #### `testing.py`
 

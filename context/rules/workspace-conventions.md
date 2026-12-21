@@ -71,4 +71,6 @@ alwaysApply: true
 ## 5. Effort Estimation
 
 1. Estimate effort in tokens, not time — models consume tokens, not minutes; token estimates are stable across machines and interruptions.
+2. Every `artefacts/build/tasks-{branch}.md` must include a `### Effort Estimates` table with per-task token ranges and a `**Total**` row (per `context/templates/tasks-doc-template.md`).
+3. Commits and PR descriptions record `est=<range>` on `Agent-Session:` (auto-populated by `prepare-commit-msg.py` from `Tasks:` IDs when present) so estimated vs actual tokens can be compared.
 

@@ -3,7 +3,7 @@ name: code-reviewer
 description: Performs detailed PR-style code review focusing on bugs, edge cases, and maintainability. Use after tech-lead approves. Outputs code-review.md to {project-root}/artefacts/build/.
 model: medium
 tools:
-  - supabase MCP: queries, migrations, and policy inspection against the local stack
+  - database MCP / CLI: schema, migration, and query inspection via the project's declared db-platform (e.g. psql/Alembic or Supabase MCP)
   - chrome-devtools MCP: browser automation and runtime inspection
 standards:
   - coding-standards.md

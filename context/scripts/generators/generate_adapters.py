@@ -39,6 +39,7 @@ from context.scripts.generators.adapters.core.agents_md import generate_agents_m
 from context.scripts.generators.adapters.core.loader import load_canonical_context
 from context.scripts.generators.adapters.gemini.generator import (
     generate_gemini_md,
+    generate_rules,
     generate_skills,
 )
 from context.scripts.generators.adapters.github.generator import (
@@ -248,6 +249,7 @@ def get_adapter_projections(
 
     if "gemini" in active_targets:
         projections.update(generate_skills(context, repo_root, dry_run=True))
+        projections.update(generate_rules(context, repo_root, dry_run=True))
         projections.update(generate_gemini_md(context, repo_root, dry_run=True))
 
     if "claude" in active_targets:

@@ -6,15 +6,21 @@ globs: ["**/*.tf", "**/terraform/**", "artefacts/gcp/**"]
 
 # GCP Deployment Skill
 
-**Applies to**: cloud and production deployment tasks (`deploy.yaml`). Local Supabase work belongs to `supabase-operations.md`.
+**Applies to**: all cloud and production deployments (`deploy.yaml` — whether from `build`, `bugfix`, or standalone infra/config changes). Local Supabase work belongs to `supabase-operations.md`.
 
 ---
 
 ## Preconditions
 
-1. The build workflow's `local-deployment` phase has completed and been validated — never deploy code that has not run locally.
+1. Local verification and tests for the change have completed and passed (`build` `local-deployment`, `bugfix` tests, or Terraform/CI validation) — never deploy unverified code or config.
 2. The deployment target, project, and region are stated in the task. Do not infer them.
 3. A rollback plan exists **before** the first `apply`.
+4. **`cloud.json` is built out and verified before any deployment**:
+   - If `{project-root}/cloud.json` does not exist, create it from `context/templates/cloud-template.json` with target `project_id`, `region`, `cors_origins`, `monthly_budget_usd`, `cost_delta`, and `alerts`.
+   - Before running `terraform apply` or deploying resources, check the planned Terraform/GCP changes against `cloud.json` for violations:
+     - **Budget & cost delta**: verify no new resource or configuration violates `monthly_budget_usd` or `cost_delta` (e.g. run `uv run python scripts/ci/check_infra_cost.py` or equivalent cost check). Never provision unbudgeted fixed-cost resources (such as Cloud NAT `google_compute_router_nat` or static IPs) without explicit human approval.
+     - **Region, auth, & CORS parity**: verify Terraform variables/modules match `cloud.json` (`region`, `auth_mode`, `cors_origins`, `alerts`).
+     - If any violation is found, **halt and report** to the user before applying.
 
 ---
 

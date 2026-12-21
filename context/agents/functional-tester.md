@@ -4,7 +4,7 @@ description: Writes and runs tests for Python and TypeScript code using Detroit-
 model: medium
 tools:
   - chrome-devtools MCP: runtime inspection when a test needs a real browser session
-  - supabase MCP: schema, policy, and fixture inspection against the local stack
+  - database MCP / CLI: schema, migration, and query inspection via the project's declared db-platform (e.g. psql/Alembic or Supabase MCP)
 standards:
   - context-framework.md
   - doc-standards.md
@@ -21,7 +21,6 @@ rules:
 skills:
   - architecture-fidelity.md
   - intent-fidelity.md
-  - supabase-operations.md
   - tdd-workflow.md
   - typescript-development.md
 ---
