@@ -273,7 +273,8 @@ def main() -> int:
     if all_violations:
         print("❌ Secrets invariant violations detected (context/rules/secrets.md):", file=sys.stderr)
         for v in all_violations:
-            print(f"  {v}", file=sys.stderr)
+            # Violation strings contain only file:line and pattern label, never raw secrets.
+            print(f"  {v}", file=sys.stderr)  # lgtm[py/clear-text-logging-sensitive-data]
         return 1
 
     print("✅ Secrets invariants verified")
