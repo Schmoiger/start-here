@@ -194,7 +194,7 @@ Crucially, the workflow set lets the human operator **choose how much autonomy t
 | **design** | Discovery through design review; run before build |
 | **build** | Primary TDD loop: plan, red, green, blue, review, regress, docs cleanup |
 | **prototype** | Fast iteration, no quality gates; rewrite before production |
-| **deploy** | GCP cloud deployment after local verification |
+| **deploy** | Cloud deployment after local verification |
 | **bugfix** | Empirical reproduction, diagnosis, fix, verification |
 | **full-test** | Complete regression across all modules |
 | **content** | Human-facing writing with personas |
@@ -329,11 +329,11 @@ The framework ships 8 rule-mapped pre-commit validators and 5 repository utility
 | `workspace_conventions.py` | `workspace-conventions.md` | Reads `.git/COMMIT_EDITMSG` to validate conventional commit format, imperative mood, and `Agent-Session:` trailers (including optional `decisions=` telemetry) with co-author. Validates `artefacts/build/metrics/*.jsonl` event schemas (both `session-log.jsonl` and 14-field `kebab-case` `decision-log.jsonl`), interruption log schemas (`artefacts/build/interruptions/{task-id}.jsonl`), and output file paths. |
 | `tech_writing.py` | `tech-writing.md` | Scans files for American spellings (`color`, `behavior`, `organize`, `center`, `license`, `artifact`) and enforces British English. Validates EARS syntax in requirements files. |
 | `ui_dev.py` | `ui-dev.md` | Scans frontend code to prohibit `!important`, raw hex colours, multiple CSS files, and off-barrel Heroicon imports; enforces DaisyUI semantic tokens and spacing scales. |
-| `supabase.py` | `supabase-operations.md` (skill) | Scans imports to prohibit `import supabase` outside database services/stores. Verifies SQL migrations insert audit records into `schema_migrations`. |
+| `supabase.py` | `db-platform` / `supabase-operations.md` | Scans imports against single-wrapper database boundaries (`supabase` when `db-platform=supabase`; `supabase`, `psycopg`, `psycopg2`, `asyncpg`, `sqlalchemy` when `db-platform=postgres`). Verifies `schema_migrations` audit rows in SQL migrations when `db-platform=supabase`. |
 | `testing.py` | `testing.md` | Enforces Detroit-school outcome-based testing by prohibiting interaction assertions (`mock.assert_called_once_with`) on internal collaborators unless marked with `# io-boundary`. |
 | `typescript_environment.py` | `typescript-environment.md` | Prohibits `package-lock.json` (enforces Yarn Berry), validates strict compiler flags in `tsconfig.json`, and verifies workspace declarations. |
 | `ui_testing.py` | `ui-testing.md` | Prohibits full `puppeteer`, `playwright`, and `cypress` in UI package dependencies, requiring lightweight `puppeteer-core`. |
-| `secrets.py` | `secrets.md` | Scans files for private key blocks, committed API keys, and git-tracked or staged `.env` files while permitting gitignored local `.env` files alongside `.env.template`. |
+| `secrets.py` | `secrets.md` | Scans files (including YAML, TOML, shell, and Terraform) for private key blocks, committed API keys, PostgreSQL URIs with embedded passwords, GCP service-account JSON blocks, JWTs, and git-tracked or staged `.env` files while permitting gitignored local `.env` files alongside `.env.template`. |
 | `framework_docs_staleness.py` | Utility | Queries `git diff --cached` for staged `context/` files. If any are found, blocks unless `agentic-framework-reference.md` is also staged; warns if `agentic-framework.md` is missing. Bypassed with `[docs-ok]`. |
 | `agent_definitions.py` | Utility | Validates agent definition frontmatter, required fields, and verifies that all referenced standards, rules, and skills exist — in the frontmatter and in the body's `Source` cells and `file.md §section` citations. |
 | `adapter_drift.py` | Utility | Regenerates all adapter projections in-memory and compares against on-disk files to detect drift. |

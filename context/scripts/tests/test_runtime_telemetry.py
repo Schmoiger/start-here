@@ -1085,3 +1085,92 @@ def test_effort_extraction_for_copilot_claude_and_cline(
     )
     cline_res = _mod.ClineExtractor().extract_delta(str(repo), {})
     assert cline_res.effort == "low"
+
+
+def test_extract_task_estimate_single_and_multiple(tmp_path: Path):
+    """extract_task_estimate reads ### Effort Estimates from tasks-{branch}.md and sums ranges."""
+    build_dir = tmp_path / "artefacts" / "build"
+    build_dir.mkdir(parents=True)
+    (build_dir / "tasks-repo-cleanup.md").write_text(
+        "# Tasks: Cleanup\n\n"
+        "### Effort Estimates\n\n"
+        "| Task | Agent(s) | Effort |\n"
+        "|------|----------|--------|\n"
+        "| CLEAN-001 | devops | Small (15–25k tokens) |\n"
+        "| CLEAN-002 | python-coder | Medium (30-50k tokens) |\n"
+        "| **Total** | | **~45–75k tokens** |\n",
+        encoding="utf-8",
+    )
+
+    single = _mod.extract_task_estimate(
+        str(tmp_path),
+        "chore: cleanup\n\nBody.\n\nTasks: CLEAN-001\n",
+        branch="chore/repo-cleanup",
+    )
+    assert single == "15-25k"
+
+    multi = _mod.extract_task_estimate(
+        str(tmp_path),
+        "chore: cleanup\n\nBody.\n\nTasks: CLEAN-001, CLEAN-002\n",
+        branch="chore/repo-cleanup",
+    )
+    assert multi == "45-75k"
+
+    missing = _mod.extract_task_estimate(
+        str(tmp_path),
+        "chore: cleanup\n\nBody.\n\nTasks: CLEAN-999\n",
+        branch="chore/repo-cleanup",
+    )
+    assert missing is None
+
+
+def test_update_commit_message_sets_est_without_overwriting(tmp_path: Path):
+    """update_commit_message injects est= when absent and preserves an explicit value."""
+    msg = tmp_path / "msg.txt"
+    msg.write_text(
+        "chore: cleanup\n\nBody.\n\nAgent-Session: agents=python-coder dispatch=orchestrator\n",
+        encoding="utf-8",
+    )
+    _mod.update_commit_message(str(msg), "tokens=10K/2K", est_str="15-25k")
+    text = msg.read_text(encoding="utf-8")
+    assert "est=15-25k" in text
+
+    _mod.update_commit_message(str(msg), "tokens=12K/3K", est_str="99-100k")
+    text = msg.read_text(encoding="utf-8")
+    assert "est=15-25k" in text
+    assert "est=99-100k" not in text
+
+
+def test_antigravity_find_active_session_ignores_empty_wal_mtime(tmp_path: Path):
+    """A stale DB with a fresh 0-byte -wal file must not outrank a newer active DB."""
+    import os
+    import sqlite3
+
+    conv_dir = tmp_path / "conversations"
+    conv_dir.mkdir()
+    repo = str(tmp_path / "repo")
+    marker = f"file://{repo}".encode("utf-8")
+
+    def _make_db(name: str, mtime: float) -> Path:
+        db = conv_dir / name
+        conn = sqlite3.connect(str(db))
+        conn.execute("CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)")
+        conn.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", (marker,))
+        conn.commit()
+        conn.close()
+        os.utime(db, (mtime, mtime))
+        return db
+
+    stale = _make_db("stale.db", 1_700_000_000)
+    active = _make_db("active.db", 1_700_010_000)
+    # Create a 0-byte -wal file on the stale DB with a newer mtime
+    stale_wal = conv_dir / "stale.db-wal"
+    stale_wal.write_bytes(b"")
+    os.utime(stale_wal, (1_700_020_000, 1_700_020_000))
+
+    ext = _mod.AntigravityExtractor()
+    ext.search_dirs = [str(conv_dir)]
+    found = ext.find_active_session(repo)
+    assert found is not None
+    assert found[0] == str(active)
+    assert stale.exists()

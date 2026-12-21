@@ -3,8 +3,8 @@ name: python-coder
 description: Writes production Python code with testing in mind. Use when you need to create or modify Python modules, functions, or classes. Outputs code to {project-root}/{output-path}.
 model: medium
 tools:
-  - supabase MCP: queries, migrations, and deployment via MCP tools
-  - gcp CLI: Google Cloud resources and deployments
+  - database MCP / CLI: schema, migration, and query inspection via the project's declared db-platform (e.g. psql/Alembic or Supabase MCP)
+  - cloud CLI: cloud resources and deployments (e.g. gcloud when cloud-platform=gcp)
 standards:
   - tech-standards.md
   - coding-standards.md
@@ -21,7 +21,6 @@ rules:
 skills:
   - architecture-fidelity.md
   - python-scripting.md
-  - supabase-operations.md
   - tdd-workflow.md
 ---
 

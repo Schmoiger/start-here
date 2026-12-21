@@ -61,7 +61,7 @@ jobs:
         run: uv run python context/scripts/generators/generate_adapters.py
 
       - name: Run Automated Test Suite
-        run: uv run pytest -v
+        run: uv run --with pytest --with pytest-xdist --with pyyaml --with httpx --with openai pytest context/scripts/tests -n auto -q
 
       - name: Check Adapter Drift
         run: uv run python context/scripts/validators/adapter_drift.py
@@ -70,6 +70,7 @@ jobs:
         run: uv run python context/scripts/validators/agent_definitions.py
 
       - name: Verify Typst Formatting Rules
+        if: ${{ hashFiles('typst/**') != '' }}
         run: uv run python context/scripts/validators/verify_typst_formatting.py typst/
 
       - name: Check Subrepo Upstream Freshness

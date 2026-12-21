@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from context.scripts.decisions.providers.openrouter import _evaluate_openrouter_auth_body
+from context.scripts.decisions.providers.openrouter import OpenRouterProvider
 
 
 def _load_init_repo() -> ModuleType:
@@ -682,25 +682,29 @@ def test_derived_preflight_should_surface_verbatim_error_without_mutating_agent_
     assert "Invalid credentials" in combined
 
 
-def test_openrouter_auth_body_should_include_balance_details_when_credits_available() -> None:
+def test_openrouter_preflight_should_verify_key_without_credit_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Given
-    payload = {
-        "data": {
-            "limit": 10.0,
-            "usage": 2.5,
-            "limit_remaining": 7.5,
-        }
-    }
+    provider = OpenRouterProvider()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+
+    def fake_http_get_preflight(*args: Any, **kwargs: Any) -> Any:
+        assert "on_success" not in kwargs
+        return type("Result", (), {"ok": True, "http_status": 200, "message": "HTTP 200"})()
+
+    monkeypatch.setattr(
+        "context.scripts.decisions.providers.openrouter.http_get_preflight",
+        fake_http_get_preflight,
+    )
 
     # When
-    result = _evaluate_openrouter_auth_body(payload)
+    result = provider.preflight()
 
     # Then
     assert result.ok is True
     assert result.http_status == 200
-    assert "7.50" in result.message
-    assert "2.50" in result.message
-    assert "10.00" in result.message
+    assert "remaining=" not in result.message
 
 
 # ── Additional Coverage: CLI, Config, Sync, Hooks, and Error Paths ────────────

@@ -1,34 +1,39 @@
 name: deploy
-description: GCP cloud deployment and deployment review — run after build workflow local-deployment
+description: Cloud deployment and deployment review — governs all cloud deployments (build, bugfix, or standalone infra/config changes)
 
 phases:
-  - id: gcp-deployment
-    name: GCP Cloud Deployment
+  - id: cloud-deployment
+    name: Cloud Deployment
     agents:
-      - devops  # Terraform configs, Cloud Run / Firebase Hosting deployment, staging validation, rollback plan
+      - devops  # Terraform configs, managed containers/hosting deployment (e.g. Cloud Run / Firebase Hosting for gcp), staging validation, rollback plan
     outputs:
-      - artefacts/gcp/terraform/
-      - artefacts/gcp/deployment-guide.md
-      - artefacts/gcp/security-checklist.md
+      - artefacts/deploy/{cloud-platform}/terraform/
+      - artefacts/deploy/{cloud-platform}/deployment-guide.md
+      - artefacts/deploy/{cloud-platform}/security-checklist.md
+      # Backwards-compatible alias when cloud-platform=gcp: artefacts/gcp/
     validation:
       - Terraform validate and plan pass with no errors
+      - cloud.json contract, budget, monitoring, and IAM checks pass (check_infra_cost.py, check_monitoring_coverage.py, check_cloudrun_iam.py)
       - Deployed to staging successfully
       - Health checks pass on all services
       - Rollback plan documented
     notes:
-      - devops operates in GCP mode for this phase
+      - devops operates in the declared cloud-platform mode (from .agent-targets, e.g. gcp) for this phase
+      - When cloud-platform=gcp, artefacts/gcp/ is supported as a backwards-compatible alias for artefacts/deploy/gcp/
 
   - id: deployment-review
     name: Deployment Review
-    depends_on: [gcp-deployment]
+    depends_on: [cloud-deployment]
     gate: true
     agents:
-      - tech-lead  # Deployment health, monitoring, rollback confirmed
+      - tech-lead        # Deployment health, monitoring, rollback confirmed
+      - security-tester  # Required when ingress, IAM, secrets, or networking changes
     outputs:
       - artefacts/build/
     validation:
       - Deployment successful
-      - Monitoring configured
+      - Monitoring configured and aligned with cloud.json alerts/thresholds
+      - Networking, ingress, and IAM reviewed (zero critical/high unresolved security issues)
       - Rollback tested
       - Coverage >= 97% confirmed before production sign-off
 
@@ -36,7 +41,7 @@ quality_gates:
   - phase: deployment-review
     type: approval
     required: true
-    description: "Tech lead must approve GCP deployment before production"
+    description: "Tech lead must approve cloud deployment before production"
     criteria:
       - metric: test_coverage
         threshold: 97
@@ -47,13 +52,15 @@ quality_gates:
         operator: "=="
 
 workflow_rules:
-  - devops operates in GCP mode (Terraform + gcloud), not Supabase mode — orchestrator names the mode at spawn
+  - devops operates in the declared cloud-platform mode (from .agent-targets, e.g. gcp with Terraform + gcloud) — orchestrator passes cloud-platform and injects platform skills at spawn
+  - Applies to all cloud deployments (after build.yaml, bugfix.yaml, or standalone infra/config changes)
+  - Verify cloud.json budget, cost_delta, monitoring alerts, and IAM policy before terraform apply
   - Staging must be validated before production deployment
   - Rollback plan is mandatory before deployment-review can APPROVE
 
 # ---
 # Notes (human reference)
 #
-# Run after build.yaml local-deployment is complete and validated.
-# devops agent operates in GCP mode — mode switch passed by orchestrator at spawn.
+# Applies to all cloud deployments (build, bugfix, or standalone infra/config changes) after local verification/tests pass.
+# devops agent operates in the declared cloud-platform mode — parameterised by orchestrator at spawn.
 # Coverage threshold rises to 97% at this gate (higher than 95% quality-review threshold).

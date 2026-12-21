@@ -11,9 +11,9 @@
 
 ## Changes
 
-| Task | Description | Status |
-|------|-------------|--------|
-| #ID | Brief description | Done/Partial |
+| Task | Description | Estimate | Status |
+|------|-------------|----------|--------|
+| #ID | Brief description | 30–50k | Done/Partial |
 
 ## Agent Metrics
 
@@ -25,6 +25,7 @@
 | Duration | <total> | <mean> | <sd> |
 | Tokens (in) | <total> | <mean> | <sd> |
 | Tokens (out) | <total> | <mean> | <sd> |
+| Est. vs Actual | <total_est> vs <total_in>/<total_out> | — | — |
 
 ### Autonomy
 
@@ -46,6 +47,12 @@
 |-------|---------|-------------|--------------|
 | <agent> | <count> | <total> | <total> |
 
+## Test Results
+
+| Target | Status | Evidence | Suggested Command |
+|--------|--------|----------|-------------------|
+| `<target>` | <PASS / MISSING> | <commit / test-results artefact> | `<test command>` |
+
 ## Test Plan
 
 - [ ] <verification step>
@@ -57,5 +64,5 @@
 ---
 <runtime-footer>: insert the correct runtime here (e.g., `[Claude Code](https://claude.ai/code)`, `[GitHub Copilot](https://github.com/features/copilot)`, `[Google Gemini](https://gemini.google.com)`, `[OpenAI Codex](https://openai.com/codex)`, `[Cline](https://cline.bot)`). Do not hard-code.
 
-Agent-Session: tool=<tools> model=<models> agents=<agents> tokens=<total_in>/<total_out> agent-tokens=<agent>:<in>/<out>[,...]
+Agent-Session: tool=<tools> model=<models> agents=<agents> est=<total_range> tokens=<total_in>/<total_out> agent-tokens=<agent>:<in>/<out>[,...]
 ```

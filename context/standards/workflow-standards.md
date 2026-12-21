@@ -343,6 +343,6 @@ Workflows declare **agents** and, rarely, orchestrator-facing constraints — th
 or rules. Each agent self-acquires the standards, rules, and skills in its frontmatter via its
 Context Acquisition block. The orchestrator adds a rule or skill pointer to a spawn prompt only
 when the task needs something outside the agent's pool (`orchestrator.md` §Rule & Skill
-Resolution). Technology-dependent mode switches (e.g. devops operating in GCP vs Supabase mode)
+Resolution). Technology-dependent mode switches (e.g. `cloud-platform` or `db-platform` declared in `.agent-targets`)
 are passed as one-line constraints at spawn; the skill behind the mode stays in `context/skills/`
 and is referenced only by the agent's frontmatter.

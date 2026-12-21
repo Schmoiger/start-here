@@ -150,14 +150,14 @@ repos:
         name: Check framework docs updated with context/ changes
         entry: uv run python context/scripts/validators/framework_docs_staleness.py
         language: python
-        files: ^context/
-        pass_filenames: false
+        stages: [commit-msg]
+        always_run: true
 
       - id: adapter-drift
         name: Check runtime adapter projections in sync with context/
         entry: uv run python context/scripts/validators/adapter_drift.py
         language: python
-        files: ^(context/|AGENTS\.md|GEMINI\.md|CLAUDE\.md|\.claude/|\.github/|\.openai/|\.agents/skills/)
+        files: ^(context/|AGENTS\.md|GEMINI\.md|CLAUDE\.md|\.claude/|\.github/|\.openai/|\.agents/skills/|\.agents/rules/)
         pass_filenames: false
 
       - id: agent-definitions

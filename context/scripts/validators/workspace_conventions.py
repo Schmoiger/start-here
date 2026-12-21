@@ -111,7 +111,12 @@ _AGENT_TOKENS_OPT = (
     r"(?:\s+agent-tokens=[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?"
     r"(?:,[a-z0-9-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)*)?"
 )
+_MODEL_TOKENS_OPT = (
+    r"(?:\s+model-tokens=[a-z0-9.-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?"
+    r"(?:,[a-z0-9.-]+:\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)*)?"
+)
 _EFFORT_OPT = r"(?:\s+effort=(?:none|low|medium|high|max))?"
+_EST_OPT = r"(?:\s+est=\d+(?:\.\d+)?[KkMm]?(?:-\d+(?:\.\d+)?[KkMm]?)?)?"
 AGENT_SESSION_PATTERN = re.compile(
     r"^Agent-Session:\s+"
     r"(?:"
@@ -123,10 +128,12 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
     + _AGENT_TOKENS_OPT
+    + _MODEL_TOKENS_OPT
+    + _EST_OPT
     + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
     # Hook-appended form: prepare-commit-msg appends tool=, model=, effort=, tokens=,
-    # agent-tokens=, and optional decisions= to a trailer authored without them (hook-owned fields).
+    # agent-tokens=, model-tokens=, est=, and optional decisions= to a trailer authored without them.
     r"agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
@@ -136,6 +143,8 @@ AGENT_SESSION_PATTERN = re.compile(
     + _EFFORT_OPT
     + r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
     + _AGENT_TOKENS_OPT
+    + _MODEL_TOKENS_OPT
+    + _EST_OPT
     + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r")$"
 )
@@ -205,12 +214,30 @@ def corroborate_agent_session(
         return False, f"tool='{declared_tool}' cannot be corroborated: {result.error}"
 
     runtime_model = mod.short_model(result.model)
-    if not runtime_model:
+    seen_models = {
+        m for m in (mod.short_model(k) for k in (result.model_tokens or {})) if m
+    }
+    if runtime_model:
+        seen_models.add(runtime_model)
+    # prepare-commit-msg extracts with the saved watermark, which can select a
+    # different active model than an empty watermark when switching sessions or
+    # models mid-session.
+    try:
+        watermark_path = mod.get_watermark_path(repo_root, extractor.name)
+        watermark = mod.read_watermark(watermark_path)
+        if watermark:
+            wm_model = mod.short_model(watermark.get("last_model"))
+            if wm_model:
+                seen_models.add(wm_model)
+    except Exception:
+        pass
+    if not seen_models:
         return False, f"tool='{declared_tool}' cannot be corroborated: runtime reported no model"
-    if runtime_model != declared_model:
+    if declared_model not in seen_models:
+        actual_label = runtime_model or ", ".join(sorted(seen_models))
         return False, (
             f"model='{declared_model}' contradicts runtime telemetry for "
-            f"tool='{declared_tool}' (actual: {runtime_model}); write model= via prepare-commit-msg"
+            f"tool='{declared_tool}' (actual: {actual_label}); write model= via prepare-commit-msg"
         )
     return True, ""
 

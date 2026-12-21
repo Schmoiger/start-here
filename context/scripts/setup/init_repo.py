@@ -53,7 +53,7 @@ RUNTIME_ENV_KEYS: dict[str, str] = {
 }
 
 RUNTIME_PRUNE_PATHS: dict[str, tuple[str, ...]] = {
-    "gemini": (".agents/skills", "GEMINI.md"),
+    "gemini": (".agents/skills", ".agents/rules", "GEMINI.md"),
     "claude": (".claude", "CLAUDE.md"),
     "github": (".github/copilot-instructions.md", ".github/instructions", ".github/prompts"),
     "openai": (".openai",),

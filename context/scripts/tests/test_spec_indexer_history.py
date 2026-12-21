@@ -246,21 +246,42 @@ class TestRenderHistory:
         assert "No git metadata" in md
 
 
-class TestRealRepo:
-    def test_history_for_real_repo_should_match_latest_commit_subject(self):
-        proc = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "log", "-1", "--format=%s"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        history = si.collect_history(REPO_ROOT, 5)
-        assert history is not None
-        assert history["commit_subjects"][0] == proc.stdout.strip()
+def _init_sample_history_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "hist_repo"
+    repo.mkdir()
+    for cmd in (
+        ["git", "init"],
+        ["git", "config", "user.email", "test@example.com"],
+        ["git", "config", "user.name", "Test User"],
+    ):
+        subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+    (repo / "old_name.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "old_name.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "feat: add initial module"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "mv", "old_name.py", "new_name.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "refactor: rename module"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    return repo
 
-    def test_history_for_real_repo_should_include_rename_clues(self):
-        history = si.collect_history(REPO_ROOT, 500)
+
+class TestRealRepo:
+    def test_history_for_real_repo_should_match_latest_commit_subject(self, tmp_path):
+        repo = _init_sample_history_repo(tmp_path)
+        history = si.collect_history(repo, 5)
         assert history is not None
-        assert any(r["old"] != r["new"] for r in history["renames"]), (
-            "real repo history contains renames within the last 500 commits"
-        )
+        assert history["commit_subjects"][0] == "refactor: rename module"
+
+    def test_history_for_real_repo_should_include_rename_clues(self, tmp_path):
+        repo = _init_sample_history_repo(tmp_path)
+        history = si.collect_history(repo, 500)
+        assert history is not None
+        assert any(r["old"] == "old_name.py" and r["new"] == "new_name.py" for r in history["renames"])

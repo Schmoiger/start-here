@@ -22,9 +22,9 @@ The documentation shall be structured as follows:
 *   **`/context/`**: Input files at monorepo root containing standards and rules for all projects
     *   `/context/standards/`: Development standards (coding, testing, documentation, workflow)
     *   `/context/rules/`: Development guidelines (EARS notation, TDD practices)
-*   **`/artefacts/`**: Output files representing work completed
-    *   Monorepo root `/artefacts/`: System-wide artefacts (architecture, requirements, API contracts, design)
-    *   Project-level `{service}/artefacts/`: Service-specific artefacts (bugs, tasks, todo, test results)
+*   **`/artefacts/`**: Single monorepo-root directory for all output files representing work completed
+    *   Use one shared tracker per category (for example `bugs.md`, `todo.md`) with a `Service` / `Scope` column rather than per-service `artefacts/` folders
+    *   Organise by `{service}` only inside `artefacts/build/archive/services/{service}/` (historical docs) and `artefacts/shared/fixtures/{service}/` (to avoid filename collisions)
 
 For example:
 
@@ -98,18 +98,16 @@ For example:
 
 ### 2.2. Artefact Organisation Principle
 
-**Rule**: Context is organised by domain boundary.
+**Rule**: Maintain a single root `/artefacts/` directory organised by artefact type.
 
-*   **Service-specific artefacts** → `{service}/artefacts/`
-    *   Example: Bugs only affecting bronze-service go in `services/bronze-service/artefacts/bugs.md`
-*   **System-wide artefacts** → `/artefacts/` (monorepo root)
-    *   Example: System architecture affecting all services goes in `/artefacts/architecture.md`
-*   **Cross-service coordination** → `/artefacts/shared/`
-    *   Example: Integration handoffs go in `/artefacts/shared/handoffs/`
+*   **Active tracking & specs** → `/artefacts/{bucket}/` with a `Service` column where applicable (no per-service `artefacts/` directories)
+*   **Historical per-service docs** → `/artefacts/build/archive/services/{service}/`
+*   **Service-specific fixtures** → `/artefacts/shared/fixtures/{service}/`
+*   **Cross-service coordination** → `/artefacts/shared/handoffs/`
 
 ### 2.3. Artefacts README
 
-Every `artefacts/` directory — both the monorepo root and each service-level directory — shall contain a `README.md`. This file is the single-file orientation point used by agents after context compaction (see [agent-standards.md §2](agent-standards.md#2-state-recovery-after-compaction)).
+The root `artefacts/` directory shall contain a `README.md`. This file is the single-file orientation point used by agents after context compaction (see [agent-standards.md §2](agent-standards.md#2-state-recovery-after-compaction)).
 
 **Required content:**
 

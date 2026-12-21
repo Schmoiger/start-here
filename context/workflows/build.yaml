@@ -16,6 +16,7 @@ phases:
       - No subtask spans more than one module or component
       - Every subtask declares file_scope; parallel subtasks have disjoint scopes
       - max_retries set per subtask (default 2)
+      - Tasks doc includes per-task and total token estimates in ### Effort Estimates (per tasks-doc-template.md)
     notes:
       - Output schema defined in subtask_execution.schema below
       - Prefer line-range references in context_files to reduce agent context size
@@ -270,12 +271,14 @@ phases:
       - principles-reviewer # LESS principles on completed implementation
     outputs:
       - artefacts/build/
+      - artefacts/build/metrics/session-log.jsonl
     validation:
       - All four agents must APPROVE
       - CHANGES REQUIRED from any agent → return to appropriate phase
       - Architecture coherent and maintainable
       - Visual design system consistent end-to-end
       - LESS principles met; no unnecessary abstractions
+      - Session completion event is appended to artefacts/build/metrics/session-log.jsonl per workspace-conventions.md §3
 
 
 quality_gates:
@@ -350,6 +353,8 @@ workflow_rules:
   # Compaction safety
   - Commit after each completed subtask — git log is the recovery point if compaction occurs between steps
   - For parallel dispatches, write artefacts/build/dispatch.md before spawning, recording each agent's subtask ID, file_scope, and acceptance criterion
+  # Telemetry
+  - Append session lifecycle events (start, handoff, escalate, blocked, complete) to artefacts/build/metrics/session-log.jsonl per workspace-conventions.md §3
 
 state_recovery:
   after_compaction:

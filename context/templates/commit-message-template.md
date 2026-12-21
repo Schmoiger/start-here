@@ -69,6 +69,7 @@ Agent-Session: tool=<tool> model=<model> agents=<agent-ids>
 | approvals | Orchestrator | Total tool/action approvals across orchestrator + subagent | approvals=2 |
 | agent-tokens | prepare-commit-msg hook (runtime telemetry) — do not hand-write | Optional per-agent token spend (`agent-tokens=<agent>:<in>/<out>[,...]`), populated automatically for single-agent commits or when the runtime reports per-agent attribution | agent-tokens=orchestrator:8.2K/5.1K |
 | decisions | prepare-commit-msg hook (`decision-log.jsonl`) — do not hand-write | Optional `Sys1` call count, input/output tokens, USD spend, and degradation flag (`decisions=<calls>/<in>/<out>/$<usd>[/degraded]`); omitted when 0 calls | decisions=14/5.6K/840/$0.004, decisions=3/1.2K/180/$0.001/degraded |
+| est | prepare-commit-msg hook (`tasks-{branch}.md`) or agent | Optional token estimate range from `### Effort Estimates` for the commit's `Tasks:` IDs (summed if multiple); preserved if already set | est=30-50k, est=90-140k |
 
 `tool=`, `model=`, `tokens=`, `agent-tokens=`, and `decisions=` are populated automatically by the `prepare-commit-msg` hook from runtime telemetry and `artefacts/build/metrics/decision-log.jsonl` — do not include them manually. Hand-written `tool=`/`model=` values the `commit-msg` validator cannot corroborate against the runtime session are rejected, and `decisions=` is omitted automatically when zero `Sys1` calls occurred since the previous commit.
 
@@ -167,6 +168,7 @@ pattern = (
     r'(?: interactions=(\d+))?'
     r'(?: approvals=(\d+))?'
     r'(?: tokens=([\d.]+[kKmM]?)/([\d.]+[kKmM]?))?'
+    r'(?: est=([\d.]+[kKmM]?(?:-[\d.]+[kKmM]?)?))?'
     r'(?: decisions=(\d+)(?:/(\d+(?:\.\d+)?[KkMm]?)/(\d+(?:\.\d+)?[KkMm]?))?/\$(\d+(?:\.\d{1,6})?)(/degraded)?)?'
 )
 match = re.search(pattern, line)

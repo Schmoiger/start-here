@@ -1,11 +1,24 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
+
+import pytest
 
 from context.scripts.generators.generate_adapters import build_parser as build_generator_parser
 from context.scripts.validators.adapter_drift import check_adapter_drift
 
 
+def _is_agent_harness_repo() -> bool:
+    repo_root = Path(__file__).resolve().parent.parent.parent.parent
+    pyproject_file = repo_root / "pyproject.toml"
+    if not pyproject_file.is_file():
+        return False
+    data = tomllib.loads(pyproject_file.read_text(encoding="utf-8"))
+    return data.get("project", {}).get("name") == "agent-harness"
+
+
+@pytest.mark.skipif(not _is_agent_harness_repo(), reason="Only applies to the agent-harness template repo")
 def test_pyproject_toml_exists():
     """Verify that pyproject.toml exists and declares required entrypoints."""
     repo_root = Path(__file__).resolve().parent.parent.parent.parent

@@ -16,14 +16,14 @@ This document defines the preferred technology stack, platform choices, and arch
 
 ### Deployment Strategy
 
-- **Backend**: Cloud Run Functions Gen 2 direct source deployment (preferred)
-- **Frontend**: Firebase Hosting (preferred)
+- **Backend**: Managed serverless containers / functions (preferred; e.g. Cloud Run when `cloud-platform=gcp`)
+- **Frontend**: Managed static/edge hosting with API rewrites (preferred; e.g. Firebase Hosting when `cloud-platform=gcp`)
 - **Mobile**: Native iOS (Swift), Android (Kotlin — future)
 
 ### Networking
 
 - **Frontend**: Accepts public traffic
-- **Backend**: Internal-only (Google Cloud VPC or equivalent)
+- **Backend**: Internal-only (private VPC / internal ingress)
 - **Data Flow**: APIs → Backend → Frontend/Mobile → Users
 
 ---
@@ -32,32 +32,31 @@ This document defines the preferred technology stack, platform choices, and arch
 
 ### Backend Services
 
-- **Platform**: Cloud Run Functions Gen 2 (Google Cloud)
+- **Platform**: Managed serverless containers / functions (declared via `cloud-platform` in `.agent-targets`; see Provider Reference Profiles)
 - **Language & Runtime**: Python (managed with `uv` and a `.python-version` file per project; never bare `python` or `pip`)
 - **Framework**: FastAPI
-- **Databases**: Cloud SQL (PostgreSQL 18) with `pgvector` (future), BigQuery
-- **Secrets**: Google Cloud Secret Manager (environment variables only; see [secrets.md](../rules/secrets.md))
-- **Migrations**: Alembic (pre-deployment) or Supabase MCP (for Supabase-backed projects)
+- **Databases**: Managed PostgreSQL (declared via `db-platform`; e.g. Cloud SQL PostgreSQL 18 or Supabase Postgres), analytical warehouse (e.g. BigQuery) where required
+- **Secrets**: Cloud Secret Manager injected as 12-factor environment variables (see [secrets.md](../rules/secrets.md))
+- **Migrations**: Alembic (`db-platform=postgres`) or Supabase MCP (`db-platform=supabase`)
 
 ### Database Migrations
 
-- **Supabase Projects**: Apply migrations directly to the cloud-hosted Supabase project via Supabase MCP (`supabase-operations.md`), using credentials in `secrets/supabase.json`. Do **not** use Docker-based local Supabase (`supabase start`, `supabase db push`) or direct `psql` connections.
-- **Other PostgreSQL Projects (Alembic)**:
+- **PostgreSQL Projects (`db-platform=postgres`, default)**:
   - **Phase strategy**: Prototype (manual SQL / rebuild) → Development (Alembic tracking) → Pre-deployment (Alembic required).
   - **Invariants**: Never edit applied migrations; test `downgrade` before deploying `upgrade`; prefer DDL transactions; separate data migrations from schema migrations.
+- **Supabase Projects (`db-platform=supabase`)**: Apply migrations to the cloud-hosted Supabase project via Supabase MCP (`supabase-operations.md`), using 12-factor environment credentials (`.env` locally, Secret Manager in cloud; static `secrets/supabase.json` files are retired). Do **not** use Docker-based local Supabase (`supabase start`, `supabase db push`) or direct `psql` connections.
 
 ### Frontend Applications
 
-- **Platform**: Firebase Hosting (with rewrite rules)
+- **Platform**: Managed static/edge hosting with rewrite rules (see Provider Reference Profiles)
 - **Language & Frameworks**: TypeScript, React (Next.js or Vite), TailwindCSS
 - **State & Data Fetching**: Redux Toolkit, React Query
 - **UI Components**: DaisyUI + custom components, TailwindCSS
 
 ### Authentication Architecture
 
-- **Provider**: Firebase Authentication (Google Sign-In primary; upgrade to Identity Platform for multi-tenancy, SAML/OIDC federation, or blocking functions).
-- **User Auth Flow**: Frontend signs in via Firebase Auth SDK → attaches short-lived ID token (1 hour default, auto-refreshed) to API requests → Backend verifies signature and expiry via Firebase Admin SDK and extracts claims.
-- **Service-to-Service Auth**: GCP Workload Identity (OIDC tokens from metadata server with target service URL as audience). Prefer platform identity over shared secrets.
+- **User Auth Flow**: Frontend signs in via a managed identity provider (e.g. Firebase Auth or Supabase Auth) → attaches short-lived ID token (auto-refreshed) to API requests → Backend verifies signature and expiry via provider Admin SDK / JWKS and extracts claims.
+- **Service-to-Service Auth**: Platform Workload Identity (OIDC tokens from metadata server or IAM federation with target service URL as audience). Prefer platform identity over shared secrets.
 
 ### Mobile Applications
 
@@ -110,9 +109,8 @@ The System-One (`Sys1`) harness decision engine lives under `context/scripts/dec
 │   ├── build/                  # Build artefacts, tasks, reviews
 │   ├── test-results/           # System-wide test results, dashboard
 │   └── shared/                 # Cross-service resources (handoffs, fixtures, mocks)
-├── backend/                    # Backend services
+├── backend/                    # Backend services (or services/, if recorded by ADR)
 │   ├── {service-name}/         # Example: API service (Python, FastAPI)
-│   │   ├── artefacts/          # Service-specific outputs (tasks, bugs, test-results)
 │   │   ├── src/
 │   │   └── tests/
 │   └── {service-name}/         # Example: Background worker (TypeScript)
@@ -124,12 +122,10 @@ The System-One (`Sys1`) harness decision engine lives under `context/scripts/dec
 │   └── templates/              # Document templates
 ├── frontend/                   # Web applications
 │   ├── {app-name}/            # Example: Admin dashboard (Next.js)
-│   │   ├── artefacts/          # App-specific outputs
 │   │   └── src/
 │   └── {app-name}/             # Example: User interface (Vite + React)
 ├── mobile/                     # Mobile applications
 │   └── {app-name}/             # Example: iOS Swift application
-│       └── artefacts/          # App-specific outputs
 ├── packages/                   # Shared packages
 │   ├── {package-name}/        # Example: Authentication package
 │   ├── {package-name}/        # Example: Design system components
@@ -143,19 +139,34 @@ The System-One (`Sys1`) harness decision engine lives under `context/scripts/dec
 
 ## Monitoring & Observability
 
-- **Logging**: GCP Cloud Logging (structured JSON with correlation IDs; see [coding-standards.md §Logging Standards](coding-standards.md#logging-standards) and [security-standards.md §Logging & Monitoring as Security](security-standards.md#logging--monitoring-as-security)).
-- **Metrics**: Cloud Monitoring (Backend & Infrastructure), Google Analytics 4 (Frontend), Firebase Analytics (Mobile).
-- **Error Tracking**: Sentry (Frontend), GCP Error Reporting (Backend), Firebase Crashlytics (Mobile), PagerDuty / Opsgenie (alerting).
+- **Logging**: Structured JSON cloud logging with correlation IDs (see [coding-standards.md §Logging Standards](coding-standards.md#logging-standards) and [security-standards.md §Logging & Monitoring as Security](security-standards.md#logging--monitoring-as-security)).
+- **Metrics**: Cloud infrastructure metrics (Backend & Infrastructure), frontend/mobile analytics.
+- **Error Tracking**: Sentry (Frontend), cloud error reporting (Backend), mobile crash reporting, PagerDuty / Opsgenie (alerting).
 - **Feature Flags**:
   - **Prototype / Development**: Environment variables (simple on/off).
-  - **Pre-deployment**: Firebase Remote Config (remote targeting).
+  - **Pre-deployment**: Managed remote config (e.g. Firebase Remote Config).
   - **Cleanup Policy**: Remove flag code within 30 days of 100% rollout and track flag lifecycle in a ticket.
+
+---
+
+## Provider Reference Profiles
+
+### GCP Profile (`cloud-platform=gcp`)
+
+- **Compute & Hosting**: Cloud Run / Cloud Run Functions Gen 2 (backend), Firebase Hosting with `/api/**` rewrites (frontend)
+- **Data & Secrets**: Cloud SQL (PostgreSQL 18 + `pgvector`), BigQuery, Google Cloud Secret Manager
+- **Identity & Observability**: GCP Workload Identity (OIDC), Firebase Authentication (Google Sign-In / Identity Platform), Cloud Logging, Cloud Monitoring, GCP Error Reporting, Firebase Remote Config / Crashlytics
+
+### Supabase Profile (`db-platform=supabase`)
+
+- **Data & Auth**: Supabase-hosted PostgreSQL, Supabase Auth, Edge Functions where used
+- **Tooling**: Supabase MCP (`supabase-operations.md`) with 12-factor environment credentials
 
 ---
 
 ## Key Decision Records
 
-- **Platform Choices**: Firebase (Auth, Hosting, Remote Config, Crashlytics), Google Cloud (Cloud Run Functions Gen 2, Cloud SQL, Secret Manager, Cloud Logging/Monitoring), Swift (native iOS).
+- **Platform Choices**: Declared per repository in `.agent-targets` (`db-platform`, `cloud-platform`); default reference stack is managed PostgreSQL + GCP/Firebase or Supabase.
 - **Architecture Principles**: Guided by [LESS-Engineering-Principles.md](LESS-Engineering-Principles.md) — serverless-first, library-first, lean and token-efficient, mobile-first, offline-capable, privacy-by-design.
 
 ---

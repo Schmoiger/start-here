@@ -3,7 +3,7 @@ name: security-tester
 description: Identifies security vulnerabilities using threat modelling and code analysis. Use for security audits, OWASP assessment, and dependency vulnerability scanning. Outputs findings to {project-root}/artefacts/test-results/security/.
 model: medium
 tools:
-  - supabase MCP: schema, policy, and function inspection for authorisation review
+  - database MCP / CLI: schema, migration, and query inspection via the project's declared db-platform (e.g. psql/Alembic or Supabase MCP)
 standards:
   - security-standards.md
   - context-framework.md

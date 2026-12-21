@@ -47,6 +47,7 @@ class ExtractionResult:
     error: Optional[str] = None
     watermark_updates: dict[str, Any] = field(default_factory=dict)
     agent_tokens: Optional[dict[str, Tuple[int, int]]] = None
+    model_tokens: Optional[dict[str, Tuple[int, int]]] = None
     effort: Optional[str] = None
 
 
@@ -239,8 +240,9 @@ class AntigravityExtractor(BaseExtractor):
     name = "antigravity"
 
     def __init__(self):
-        # Check both the standard IDE path and alternate desktop app path
+        # Check AGY CLI, IDE, and Desktop app conversation paths
         self.search_dirs = [
+            os.path.expanduser("~/.gemini/antigravity-cli/conversations"),
             os.path.expanduser("~/.gemini/antigravity-ide/conversations"),
             os.path.expanduser("~/.gemini/antigravity/conversations"),
         ]
@@ -258,13 +260,20 @@ class AntigravityExtractor(BaseExtractor):
                 continue
             for db_path in glob.glob(os.path.join(s_dir, "*.db")):
                 try:
+                    # Capture mtime BEFORE sqlite3.connect(): opening a WAL-mode DB
+                    # can create/touch a temporary 0-byte -wal file with mtime=now,
+                    # making stale conversations look newer than the active session.
+                    wal_path = f"{db_path}-wal"
+                    mtime = os.path.getmtime(db_path)
+                    if os.path.exists(wal_path) and os.path.getsize(wal_path) > 0:
+                        mtime = max(mtime, os.path.getmtime(wal_path))
                     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
                     cur = conn.cursor()
                     cur.execute("SELECT data FROM trajectory_metadata_blob WHERE id = 'main'")
                     row = cur.fetchone()
                     conn.close()
                     if row and row[0] and target_marker in row[0]:
-                        matching_dbs.append((db_path, os.path.getmtime(db_path)))
+                        matching_dbs.append((db_path, mtime))
                 except (sqlite3.Error, OSError):
                     continue
 
@@ -290,6 +299,12 @@ class AntigravityExtractor(BaseExtractor):
         delta_out = 0
         delta_thinking = 0
         resolved_model = None
+        last_known_model = (
+            watermark.get("last_model")
+            if watermark.get("session_id") == session_id
+            else None
+        )
+        per_model: dict[str, list[int]] = {}
         max_idx = last_idx
 
         try:
@@ -306,6 +321,9 @@ class AntigravityExtractor(BaseExtractor):
 
         for idx, blob in rows:
             max_idx = max(max_idx, idx)
+            row_model: Optional[str] = None
+            row_in = 0
+            row_out = 0
             try:
                 top_fields = parse_protobuf_fields(blob)
                 for fn, wt, val in top_fields:
@@ -314,9 +332,12 @@ class AntigravityExtractor(BaseExtractor):
                         f1_fields = parse_protobuf_fields(val)
                         for fn1, wt1, val1 in f1_fields:
                             if fn1 == 19 and wt1 == "length_delimited":
-                                resolved_model = val1.decode("utf-8", errors="ignore")
-                            elif fn1 == 21 and wt1 == "length_delimited" and not resolved_model:
-                                resolved_model = val1.decode("utf-8", errors="ignore")
+                                row_model = val1.decode("utf-8", errors="ignore")
+                                resolved_model = row_model
+                            elif fn1 == 21 and wt1 == "length_delimited" and not row_model:
+                                row_model = val1.decode("utf-8", errors="ignore")
+                                if not resolved_model:
+                                    resolved_model = row_model
                             elif fn1 == 4 and wt1 == "length_delimited":
                                 # Field 4 contains token usage submessage
                                 f4_fields = parse_protobuf_fields(val1)
@@ -331,19 +352,21 @@ class AntigravityExtractor(BaseExtractor):
                                 output_tokens = varints.get(3, 0)
                                 thinking = varints.get(9, 0)
 
+                                row_in += prompt_tokens + cached_tokens
+                                row_out += output_tokens
                                 delta_in += prompt_tokens + cached_tokens
                                 delta_out += output_tokens
                                 delta_thinking += thinking
             except Exception:
                 return ExtractionResult(error="antigravity_schema_drift")
 
-        # Preserve last known model across zero-delta commits in the same session
-        last_model = (
-            watermark.get("last_model")
-            if watermark.get("session_id") == session_id
-            else None
-        )
-        effective_model = resolved_model or last_model or "gemini"
+            if row_in > 0 or row_out > 0:
+                turn_model = short_model(row_model or resolved_model or last_known_model) or "gemini"
+                bucket = per_model.setdefault(turn_model, [0, 0])
+                bucket[0] += row_in
+                bucket[1] += row_out
+
+        effective_model = resolved_model or last_known_model or "gemini"
 
         return ExtractionResult(
             tokens_in=delta_in,
@@ -351,6 +374,7 @@ class AntigravityExtractor(BaseExtractor):
             thinking_tokens=delta_thinking,
             model=effective_model,
             runtime="antigravity",
+            model_tokens={m: (v[0], v[1]) for m, v in per_model.items()} if per_model else None,
             effort=_extract_effort_from_transcript(db_path, session_id),
             watermark_updates={
                 "session_id": session_id,
@@ -845,9 +869,12 @@ def _coauthor_line(runtime_name: Optional[str]) -> Optional[str]:
 
 
 def _set_trailer_field(line: str, key: str, value: str) -> str:
-    """Replace `key=<old>` on an Agent-Session line, appending it if absent."""
+    """Replace `key=<old>` on an Agent-Session line, or insert/append it if absent."""
     if re.search(rf"\b{key}=\S+", line):
         return re.sub(rf"\b{key}=\S+", f"{key}={value}", line)
+    if key == "effort" and re.search(r"\bmodel=\S+", line):
+        # Canonical and hook-appended forms both place effort= immediately after model=
+        return re.sub(r"(\bmodel=\S+)", rf"\1 effort={value}", line, count=1)
     return line.rstrip() + f" {key}={value}"
 
 
@@ -971,6 +998,150 @@ def _format_agent_tokens(agents_csv: Optional[str], result: ExtractionResult) ->
     return None
 
 
+def _format_model_tokens(result: ExtractionResult) -> Optional[str]:
+    """Build `model-tokens=<model>:<in>/<out>,...` when multiple or per-turn models are recorded."""
+    if not result.model_tokens:
+        return None
+    entries = [
+        f"{model_name}:{format_tokens(tok_in)}/{format_tokens(tok_out)}"
+        for model_name, (tok_in, tok_out) in sorted(result.model_tokens.items())
+        if tok_in > 0 or tok_out > 0
+    ]
+    return f"model-tokens={','.join(entries)}" if entries else None
+
+
+def _parse_token_range(cell: str) -> Optional[Tuple[int, int]]:
+    """Parse a token range like '30–50k tokens' or '150k+' into (low, high) tokens."""
+    match = re.search(
+        r"(\d+(?:\.\d+)?)\s*([kKmM]?)\s*(?:[–—-]\s*(\d+(?:\.\d+)?)\s*([kKmM]?))?",
+        cell,
+    )
+    if not match:
+        return None
+    low_num, low_unit, high_num, high_unit = match.groups()
+    def _mult(u: str) -> int:
+        if u.lower() == "m":
+            return 1_000_000
+        if u.lower() == "k":
+            return 1_000
+        return 1
+
+    eff_high_unit = high_unit or low_unit
+    eff_low_unit = low_unit or high_unit
+    low = int(float(low_num) * _mult(eff_low_unit))
+    if high_num:
+        high = int(float(high_num) * _mult(eff_high_unit))
+    else:
+        high = low
+    return (low, high) if (low > 0 or high > 0) else None
+
+
+def _format_estimate_range(low: int, high: int) -> str:
+    """Format a token estimate range as compact lowercase e.g. '30-50k' or '1.2-1.5m'."""
+    def _fmt(val: int) -> str:
+        if val >= 1_000_000:
+            s = f"{val / 1_000_000:.2f}".rstrip("0").rstrip(".")
+            return f"{s}m"
+        if val >= 1_000:
+            s = f"{val / 1_000:.1f}".rstrip("0").rstrip(".")
+            return f"{s}k"
+        return str(val)
+
+    if low == high:
+        return _fmt(low)
+    low_s, high_s = _fmt(low), _fmt(high)
+    if low_s[-1] in ("k", "m") and low_s[-1] == high_s[-1]:
+        low_s = low_s[:-1]
+    return f"{low_s}-{high_s}"
+
+
+def _get_git_branch(repo_root: str) -> Optional[str]:
+    """Return the current git branch name, or None."""
+    try:
+        branch = subprocess.check_output(
+            ["git", "-C", repo_root, "branch", "--show-current"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return branch or None
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
+def extract_task_estimate(
+    repo_root: str,
+    commit_content: str,
+    branch: Optional[str] = None,
+) -> Optional[str]:
+    """Look up Tasks: IDs in artefacts/build/tasks-{branch}.md ### Effort Estimates.
+
+    Sums ranges across multiple task IDs and returns a compact value like
+    '30-50k' (without the 'est=' prefix), or None if not found.
+    """
+    tasks_match = re.search(r"^Tasks:\s*(.+)$", commit_content, re.MULTILINE)
+    if not tasks_match:
+        return None
+    task_ids = [t.strip() for t in re.split(r"[,;\s]+", tasks_match.group(1)) if t.strip()]
+    if not task_ids:
+        return None
+
+    active_branch = branch or _get_git_branch(repo_root)
+    if not active_branch:
+        return None
+
+    candidates = [
+        os.path.join(repo_root, "artefacts", "build", f"tasks-{active_branch}.md"),
+        os.path.join(repo_root, "artefacts", "build", f"tasks-{active_branch.replace('/', '-')}.md"),
+    ]
+    if "/" in active_branch:
+        candidates.append(
+            os.path.join(repo_root, "artefacts", "build", f"tasks-{active_branch.rsplit('/', 1)[-1]}.md")
+        )
+    tasks_file = next((p for p in candidates if os.path.isfile(p)), None)
+    if not tasks_file:
+        return None
+
+    try:
+        with open(tasks_file, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+
+    in_estimates = False
+    estimates: dict[str, Tuple[int, int]] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if re.match(r"^#{2,4}\s+Effort Estimates\b", line, re.IGNORECASE):
+            in_estimates = True
+            continue
+        if in_estimates and re.match(r"^#{1,4}\s+", line):
+            break
+        if not in_estimates or not line.startswith("|"):
+            continue
+        cols = [c.strip() for c in line.strip("|").split("|")]
+        if len(cols) < 2 or set(cols[0]) <= {"-", " ", ":"}:
+            continue
+        task_key = cols[0].strip("*` ")
+        if not task_key or task_key.lower() in ("task", "id", "total"):
+            continue
+        parsed = _parse_token_range(cols[-1])
+        if parsed:
+            estimates[task_key] = parsed
+
+    total_low = 0
+    total_high = 0
+    matched = False
+    for tid in task_ids:
+        if tid in estimates:
+            low, high = estimates[tid]
+            total_low += low
+            total_high += high
+            matched = True
+    if not matched:
+        return None
+    return _format_estimate_range(total_low, total_high)
+
+
 def update_commit_message(
     msg_file: str,
     token_str: Optional[str],
@@ -980,6 +1151,8 @@ def update_commit_message(
     decision_str: Optional[str] = None,
     agent_tokens_str: Optional[str] = None,
     effort: Optional[str] = None,
+    model_tokens_str: Optional[str] = None,
+    est_str: Optional[str] = None,
 ) -> bool:
     """Inject or update runtime-verified tool=/model=/tokens=/decisions= on Agent-Session.
 
@@ -1012,9 +1185,12 @@ def update_commit_message(
                 lines[i] = _set_trailer_field(lines[i], "model", model)
             if effort:
                 lines[i] = _set_trailer_field(lines[i], "effort", effort)
+            if est_str and not re.search(r"\best=\S+", lines[i]):
+                lines[i] = _set_trailer_field(lines[i], "est", est_str.removeprefix("est="))
             for key, raw_val in (
                 ("tokens", token_str),
                 ("agent-tokens", agent_tokens_str),
+                ("model-tokens", model_tokens_str),
                 ("decisions", decision_str),
             ):
                 if raw_val:
@@ -1089,6 +1265,7 @@ def main() -> None:
 
     result = extractor.extract_delta(repo_root, current_watermark)
     decision_str, decision_watermark = extract_decision_delta(repo_root)
+    est_str = extract_task_estimate(repo_root, content)
 
     if result.error:
         # Emit warning to stderr and record transparent error trailer in commit message
@@ -1097,6 +1274,7 @@ def main() -> None:
             msg_file,
             f"tokens=error({result.error})",
             decision_str=decision_str,
+            est_str=est_str,
         )
         _persist_decision_watermark(repo_root, decision_str, decision_watermark)
         sys.exit(0)
@@ -1106,6 +1284,7 @@ def main() -> None:
     if result.tokens_in > 0 or result.tokens_out > 0:
         token_str = f"tokens={format_tokens(result.tokens_in)}/{format_tokens(result.tokens_out)}"
     agent_tokens_str = _format_agent_tokens(declared_agents, result)
+    model_tokens_str = _format_model_tokens(result)
 
     update_commit_message(
         msg_file,
@@ -1116,6 +1295,8 @@ def main() -> None:
         decision_str=decision_str,
         agent_tokens_str=agent_tokens_str,
         effort=result.effort,
+        model_tokens_str=model_tokens_str,
+        est_str=est_str,
     )
 
     # Persist watermark updates for next commit

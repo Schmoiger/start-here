@@ -168,9 +168,9 @@ Additional guidance to include when relevant:
 - **Multi-step tasks**: If a single task touches multiple services, note whether it's one
   commit or split per service
 
-### Effort Estimates
+### Effort Estimates (required)
 
-Include a token-based effort estimate per task:
+Include a token-based effort estimate per task and a `**Total**` row for every `tasks-{branch}.md` file (not only multi-task sprints). `prepare-commit-msg.py` looks up task IDs from this table to populate `est=` on `Agent-Session:` commit trailers.
 
 ```markdown
 ### Effort Estimates

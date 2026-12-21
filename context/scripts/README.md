@@ -13,7 +13,7 @@ Git commit trailer extractors, PR metrics, and branch hygiene helpers.
 | Script | Purpose |
 | :--- | :--- |
 | `prepare-commit-msg.py` / `.sh` | Git `prepare-commit-msg` hook — extracts incremental session token usage across Antigravity, Claude Code, Cline, Copilot, and Codex, plus `Sys1` `decision-log.jsonl` rollups (`decisions=`), and injects `tool=`, `model=`, `tokens=`, `decisions=`, and `Co-Authored-By:` trailers. |
-| `pr_metrics.py` | Aggregates committed `Agent-Session:` trailers plus uncommitted / PR-creation runtime token and `Sys1` decision deltas to populate or update `### Models & Tokens` in a PR description (`gh pr edit`). |
+| `pr_metrics.py` | Aggregates committed `Agent-Session:` trailers plus uncommitted / PR-creation runtime token and `Sys1` decision deltas to populate or update `### Models & Tokens` and `### Agents & Tokens`, and surfaces `## Test Results` (with `stderr` warnings for untested changed targets) in a PR description (`gh pr edit`). |
 | `archive_build_artefacts.sh` | Pre-PR helper — moves `HANDOFF.md`, `tasks-{branch-slug}.md`, `*-review.md`, and `subtask-plan.yaml` into `artefacts/build/archive/`, emitting `[WARN]` and exiting `0` if expected artefacts are missing. |
 | `cleanup_tmp.sh` | Post-PR helper — deletes branch-scoped ephemeral scratch files under `.tmp/{branch}/` after `gh pr create` succeeds. |
 

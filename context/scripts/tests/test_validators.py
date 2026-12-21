@@ -1,12 +1,16 @@
 """Tests for validation scripts."""
 
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from context.scripts.validators import secrets as secrets_validator
+from context.scripts.validators import supabase as supabase_validator
 from context.scripts.validators.secrets import (
     main as secrets_main,
 )
@@ -24,6 +28,9 @@ from context.scripts.validators.subrepo_freshness import (
 from context.scripts.validators.supabase import (
     check_migration_audit,
     check_supabase_imports,
+)
+from context.scripts.validators.supabase import (
+    main as supabase_main,
 )
 from context.scripts.validators.tech_writing import (
     is_ears_requirement,
@@ -241,32 +248,22 @@ class TestAgentSessionCorroboration:
     def test_model_corroborated_for_cline(self, tmp_path, monkeypatch):
         """A cline session matching the runtime reports the declared model: valid."""
         monkeypatch.setenv("CLINE_DATA_DIR", str(tmp_path / "cline"))
-        self._cline_session_for_repo(
-            tmp_path / "cline", "sess1", str(tmp_path), "deepseek/test-model"
-        )
-        is_valid, error = validate_commit_message(
-            self._agent_commit("cline", "test-model"), repo_root=str(tmp_path)
-        )
+        self._cline_session_for_repo(tmp_path / "cline", "sess1", str(tmp_path), "deepseek/test-model")
+        is_valid, error = validate_commit_message(self._agent_commit("cline", "test-model"), repo_root=str(tmp_path))
         assert is_valid, f"expected corroborated model to pass: {error}"
 
     def test_model_contradicting_runtime_fails(self, tmp_path, monkeypatch):
         """A model that contradicts the runtime session is rejected."""
         monkeypatch.setenv("CLINE_DATA_DIR", str(tmp_path / "cline"))
-        self._cline_session_for_repo(
-            tmp_path / "cline", "sess1", str(tmp_path), "deepseek/test-model"
-        )
-        is_valid, error = validate_commit_message(
-            self._agent_commit("cline", "sonnet"), repo_root=str(tmp_path)
-        )
+        self._cline_session_for_repo(tmp_path / "cline", "sess1", str(tmp_path), "deepseek/test-model")
+        is_valid, error = validate_commit_message(self._agent_commit("cline", "sonnet"), repo_root=str(tmp_path))
         assert not is_valid
         assert "contradicts runtime telemetry" in error
 
     def test_unconfirmable_model_fails(self, tmp_path, monkeypatch):
         """A model the runtime cannot corroborate (no session) is rejected."""
         monkeypatch.setenv("CLINE_DATA_DIR", str(tmp_path / "empty-cline"))
-        is_valid, error = validate_commit_message(
-            self._agent_commit("cline", "test-model"), repo_root=str(tmp_path)
-        )
+        is_valid, error = validate_commit_message(self._agent_commit("cline", "test-model"), repo_root=str(tmp_path))
         assert not is_valid
         assert "cannot be corroborated" in error
 
@@ -274,6 +271,64 @@ class TestAgentSessionCorroboration:
         """Unknown tool names without a canonical telemetry store are allowed."""
         is_valid, error = validate_commit_message(self._agent_commit("cursor", "sonnet"))
         assert is_valid, f"third-party tool should not be adjudicated: {error}"
+
+    def test_agent_session_allows_est_field(self):
+        """Agent-Session accepts optional est=<range> in both canonical and hook-appended forms."""
+        hook_msg = (
+            "chore(repo): subject\n\n"
+            "Explanatory body.\n\n"
+            "Tasks: CLEAN-001\n"
+            "Agent-Session: agents=orchestrator dispatch=human tool=cursor model=sonnet effort=medium est=15-25k\n\n"
+            "Co-Authored-By: Cursor <cursor@cursor.com>"
+        )
+        is_valid, error = validate_commit_message(hook_msg)
+        assert is_valid, f"expected est= hook-appended trailer to pass: {error}"
+
+        canon_msg = (
+            "chore(repo): subject\n\n"
+            "Explanatory body.\n\n"
+            "Tasks: CLEAN-001\n"
+            "Agent-Session: tool=cursor model=sonnet agents=orchestrator tokens=10K/2K est=15-25k\n\n"
+            "Co-Authored-By: Cursor <cursor@cursor.com>"
+        )
+        is_valid, error = validate_commit_message(canon_msg)
+        assert is_valid, f"expected est= canonical trailer to pass: {error}"
+
+    def test_model_corroborated_via_model_tokens_after_switch(self, tmp_path, monkeypatch):
+        """A model present in model_tokens passes even when result.model switched later."""
+        from types import SimpleNamespace
+
+        from context.scripts.validators import workspace_conventions as wc
+
+        class _MultiModelExtractor:
+            def is_available(self):
+                return True
+
+            def extract_delta(self, repo_root, watermark):
+                return SimpleNamespace(
+                    error=None,
+                    model="gemini-4-helium",
+                    model_tokens={"gemini-4-hydrogen": (100, 20), "gemini-4-helium": (50, 10)},
+                )
+
+        fake_mod = SimpleNamespace(
+            EXTRACTORS={"antigravity": _MultiModelExtractor},
+            short_model=lambda m: m.rsplit("/", 1)[-1] if m else None,
+        )
+        monkeypatch.setattr(wc, "_load_runtime_telemetry", lambda: fake_mod)
+
+        is_valid, error = validate_commit_message(
+            self._agent_commit("antigravity", "gemini-4-hydrogen"),
+            repo_root=str(tmp_path),
+        )
+        assert is_valid, f"expected model in model_tokens to pass: {error}"
+
+        is_valid, error = validate_commit_message(
+            self._agent_commit("antigravity", "fake-model"),
+            repo_root=str(tmp_path),
+        )
+        assert not is_valid
+        assert "contradicts runtime telemetry" in error
 
 
 class TestEARSNotation:
@@ -313,9 +368,7 @@ class TestEARSNotation:
 
     def test_complex_pattern(self):
         """Test complex EARS pattern."""
-        assert is_ears_requirement(
-            "WHEN user requests data, IF cache is stale, THE system SHALL fetch from API"
-        )
+        assert is_ears_requirement("WHEN user requests data, IF cache is stale, THE system SHALL fetch from API")
 
     def test_non_ears_requirement(self):
         """Test that non-EARS text is not matched."""
@@ -652,10 +705,7 @@ class TestInterruptionsLogging:
         """Test that a log may not mix records from different tasks."""
         log = tmp_path / "TASK-004.jsonl"
         log.write_text(
-            json.dumps(self._question())
-            + "\n"
-            + json.dumps(self._question(id="a1f4", task_id="TASK-005"))
-            + "\n"
+            json.dumps(self._question()) + "\n" + json.dumps(self._question(id="a1f4", task_id="TASK-005")) + "\n"
         )
         errors = validate_interruptions_file(log)
         assert any("multiple tasks" in e for e in errors)
@@ -805,11 +855,7 @@ class TestTypstFormatting:
         """Test that mermaid fence without 2 trailing blanks fails and can be fixed."""
         md_file = tmp_path / "mermaid_bad.md"
         md_file.write_text(
-            "# Title\n\n"
-            "---\n\n"
-            "## Diagrams\n\n"
-            "```mermaid\ngraph TD\nA --> B\n```\n"
-            "Next paragraph without blank lines.\n"
+            "# Title\n\n---\n\n## Diagrams\n\n```mermaid\ngraph TD\nA --> B\n```\nNext paragraph without blank lines.\n"
         )
         errors = check_and_fix_file(md_file, fix=False)
         assert len(errors) == 1
@@ -840,9 +886,7 @@ class TestTypstFormatting:
     def test_typst_skip_blocks_ignored(self, tmp_path):
         """Test that headings inside typst-skip blocks are not flagged."""
         md_file = tmp_path / "skipped.md"
-        md_file.write_text(
-            "# Title\n\n<!-- typst-skip-start -->\n## Skipped Heading\n<!-- typst-skip-end -->\n"
-        )
+        md_file.write_text("# Title\n\n<!-- typst-skip-start -->\n## Skipped Heading\n<!-- typst-skip-end -->\n")
         errors = check_and_fix_file(md_file, fix=False)
         assert len(errors) == 0
 
@@ -960,6 +1004,321 @@ class TestSupabase:
         violations_after = check_migration_audit([migration_file])
         assert len(violations_after) == 0
 
+    def test_supabase_validator_should_enforce_postgres_import_boundary_when_db_platform_is_postgres(
+        self, tmp_path, monkeypatch
+    ):
+        """Postgres mode enforces direct DB driver import boundary across allowed/disallowed dirs."""
+        # Given .agent-targets declaring db-platform=postgres and files importing DB drivers
+        (tmp_path / ".agent-targets").write_text("db-platform=postgres\n")
+        monkeypatch.chdir(tmp_path)
+        if hasattr(supabase_validator, "REPO_ROOT"):
+            monkeypatch.setattr(supabase_validator, "REPO_ROOT", tmp_path)
+
+        disallowed_imports = [
+            "import psycopg\n",
+            "import psycopg2\n",
+            "import asyncpg\n",
+            "import sqlalchemy\n",
+            "import supabase\n",
+        ]
+        allowed_dirs = [
+            "services/database_service",
+            "services/mq_service",
+            "database",
+            "stores",
+            "migrations",
+            "alembic",
+        ]
+
+        # When running the validator on disallowed app code and allowed persistence dirs
+        disallowed_codes = []
+        for idx, stmt in enumerate(disallowed_imports):
+            app_file = tmp_path / "services" / "billing" / f"handler_{idx}.py"
+            app_file.parent.mkdir(parents=True, exist_ok=True)
+            app_file.write_text(stmt)
+            monkeypatch.setattr(sys, "argv", ["supabase.py", str(app_file)])
+            disallowed_codes.append((stmt.strip(), supabase_main()))
+
+        allowed_codes = []
+        for dir_rel in allowed_dirs:
+            db_file = tmp_path / dir_rel / "client.py"
+            db_file.parent.mkdir(parents=True, exist_ok=True)
+            db_file.write_text("import psycopg\nimport asyncpg\nimport sqlalchemy\n")
+            monkeypatch.setattr(sys, "argv", ["supabase.py", str(db_file)])
+            allowed_codes.append((dir_rel, supabase_main()))
+
+        # Then disallowed files exit 1 and allowed persistence directories exit 0
+        assert all(code == 1 for _, code in disallowed_codes), (
+            f"Expected exit code 1 for disallowed imports, got: {disallowed_codes}"
+        )
+        assert all(code == 0 for _, code in allowed_codes), (
+            f"Expected exit code 0 for allowed directories, got: {allowed_codes}"
+        )
+
+    def test_supabase_validator_should_skip_schema_migrations_audit_when_db_platform_is_postgres(
+        self, tmp_path, monkeypatch
+    ):
+        """Postgres mode skips Supabase-only schema_migrations SQL audit; supabase mode enforces it."""
+        # Given a SQL migration file without an INSERT INTO schema_migrations audit row
+        migration_file = tmp_path / "migrations" / "001_init.sql"
+        migration_file.parent.mkdir(parents=True)
+        migration_file.write_text("CREATE TABLE users (id serial primary key);\n")
+        monkeypatch.chdir(tmp_path)
+        if hasattr(supabase_validator, "REPO_ROOT"):
+            monkeypatch.setattr(supabase_validator, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(sys, "argv", ["supabase.py", str(migration_file)])
+
+        # When running with db-platform=postgres vs db-platform=supabase
+        (tmp_path / ".agent-targets").write_text("db-platform=postgres\n")
+        postgres_exit = supabase_main()
+
+        (tmp_path / ".agent-targets").write_text("db-platform=supabase\n")
+        supabase_exit = supabase_main()
+
+        # Then postgres mode skips the audit (exit 0) and supabase mode enforces it (exit 1)
+        assert postgres_exit == 0
+        assert supabase_exit == 1
+
+    def test_get_db_platform_should_default_to_postgres_when_missing_commented_or_unreadable(
+        self, tmp_path, monkeypatch
+    ):
+        """Missing, comment-only/omitted, or unreadable .agent-targets falls back to postgres."""
+        # Given a root without .agent-targets, one with comments/no db-platform, and one raising OSError
+        missing_root = tmp_path / "missing"
+        missing_root.mkdir()
+
+        comment_root = tmp_path / "commented"
+        comment_root.mkdir()
+        (comment_root / ".agent-targets").write_text("# comment\n\ncloud-platform=gcp\n")
+
+        error_root = tmp_path / "error"
+        error_root.mkdir()
+        error_targets = error_root / ".agent-targets"
+        error_targets.write_text("db-platform=supabase\n")
+
+        # When resolving db-platform for each root
+        missing_platform = supabase_validator.get_db_platform(missing_root)
+        comment_platform = supabase_validator.get_db_platform(comment_root)
+
+        original_read_text = Path.read_text
+
+        def fail_on_error_targets(self: Path, *args, **kwargs):
+            if self == error_targets:
+                raise OSError("permission denied")
+            return original_read_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", fail_on_error_targets)
+        error_platform = supabase_validator.get_db_platform(error_root)
+
+        # Then all three cases fall back to 'postgres'
+        assert missing_platform == "postgres"
+        assert comment_platform == "postgres"
+        assert error_platform == "postgres"
+
+    def test_get_db_platform_should_fail_closed_when_db_platform_invalid(self, tmp_path, monkeypatch, capsys):
+        """Invalid db-platform in .agent-targets raises ValueError and exits 1 in main()."""
+        # Given .agent-targets with an unrecognised db-platform value
+        invalid_root = tmp_path / "invalid"
+        invalid_root.mkdir()
+        (invalid_root / ".agent-targets").write_text("db-platform=mysql\n")
+        monkeypatch.setattr(supabase_validator, "REPO_ROOT", invalid_root)
+        monkeypatch.setattr(sys, "argv", ["supabase.py"])
+
+        # When calling get_db_platform() and supabase_main()
+        with pytest.raises(ValueError, match="Invalid db-platform 'mysql'"):
+            supabase_validator.get_db_platform(invalid_root)
+        exit_code = supabase_main()
+        stderr = capsys.readouterr().err
+
+        # Then main() fails closed with exit code 1 and an error message
+        assert exit_code == 1
+        assert "Invalid db-platform 'mysql'" in stderr
+
+    def test_supabase_validator_should_allow_hyphenated_database_and_mq_service_dirs(self, tmp_path, monkeypatch):
+        """Hyphenated services/database-service and services/mq-service dirs are allowed."""
+        # Given .agent-targets with db-platform=postgres and DB driver imports in hyphenated service dirs
+        (tmp_path / ".agent-targets").write_text("db-platform=postgres\n")
+        monkeypatch.setattr(supabase_validator, "REPO_ROOT", tmp_path)
+
+        for service_dir in ("database-service", "mq-service"):
+            db_file = tmp_path / "services" / service_dir / "scripts" / "migrate.py"
+            db_file.parent.mkdir(parents=True)
+            db_file.write_text("import psycopg\nimport psycopg2\nimport asyncpg\nimport supabase\n")
+            monkeypatch.setattr(sys, "argv", ["supabase.py", str(db_file)])
+            assert supabase_main() == 0
+
+    def test_check_supabase_imports_should_flag_ts_import_and_skip_unreadable_files(self, tmp_path):
+        """TS/JS @supabase/supabase-js imports are flagged and unreadable files are skipped."""
+        # Given a TS file importing @supabase/supabase-js and a binary file failing UTF-8 decode
+        ts_file = tmp_path / "services" / "web" / "client.ts"
+        ts_file.parent.mkdir(parents=True)
+        ts_file.write_text("import { createClient } from '@supabase/supabase-js';\n")
+
+        bad_file = tmp_path / "services" / "web" / "binary.py"
+        bad_file.write_bytes(b"\xff\xfe\x00\x01")
+
+        # When checking imports in supabase mode
+        violations = check_supabase_imports([ts_file, bad_file], db_platform="supabase")
+
+        # Then the TS import is flagged and the unreadable file is skipped
+        assert len(violations) == 1
+        assert "@supabase/supabase-js" in violations[0]
+
+    def test_check_migration_audit_should_skip_unreadable_sql_when_decode_fails(self, tmp_path):
+        """Unreadable SQL migration files are skipped without crashing."""
+        # Given a SQL file under migrations/ with invalid UTF-8 bytes
+        bad_sql = tmp_path / "migrations" / "002_bad.sql"
+        bad_sql.parent.mkdir(parents=True)
+        bad_sql.write_bytes(b"\xff\xfe\x00\x01")
+
+        # When auditing migration files
+        violations = check_migration_audit([bad_sql])
+
+        # Then zero violations are returned
+        assert violations == []
+
+    def test_supabase_main_should_skip_when_db_platform_none_and_handle_missing_or_repo_scan(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """main() skips when db-platform=none, handles no existing files, and scans REPO_ROOT."""
+        # Given a temp repo configured with db-platform=none
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(supabase_validator, "REPO_ROOT", tmp_path)
+        (tmp_path / ".agent-targets").write_text("db-platform=none\n")
+        monkeypatch.setattr(sys, "argv", ["supabase.py"])
+
+        # When running main() with db-platform=none
+        none_code = supabase_main()
+        none_out = capsys.readouterr().out
+
+        # Then it exits 0 with a skip message
+        assert none_code == 0
+        assert "skipped (db-platform=none)" in none_out
+
+        # Given db-platform=postgres and an explicit non-existent file argument
+        (tmp_path / ".agent-targets").write_text("db-platform=postgres\n")
+        monkeypatch.setattr(sys, "argv", ["supabase.py", str(tmp_path / "does_not_exist.py")])
+
+        # When running main() with no existing files
+        empty_code = supabase_main()
+        empty_out = capsys.readouterr().out
+
+        # Then it exits 0 reporting no files to check
+        assert empty_code == 0
+        assert "no files to check" in empty_out
+
+        # Given a clean app .py file and an ignored .venv .py file importing psycopg
+        clean_py = tmp_path / "services" / "api" / "app.py"
+        clean_py.parent.mkdir(parents=True)
+        clean_py.write_text("x = 1\n")
+        venv_py = tmp_path / ".venv" / "lib" / "db.py"
+        venv_py.parent.mkdir(parents=True)
+        venv_py.write_text("import psycopg\n")
+        monkeypatch.setattr(sys, "argv", ["supabase.py"])
+
+        # When running main() with no file arguments (full repo scan)
+        scan_code = supabase_main()
+
+        # Then ignored dirs are skipped and the clean repo exits 0
+        assert scan_code == 0
+
+    def test_supabase_entrypoint_should_exit_zero_when_invoked_as_main(self, tmp_path, monkeypatch):
+        """Executing supabase.py as __main__ invokes sys.exit(main())."""
+        # Given a clean file in a temp repo
+        clean_py = tmp_path / "app.py"
+        clean_py.write_text("x = 1\n")
+        monkeypatch.setattr(sys, "argv", ["supabase.py", str(clean_py)])
+
+        # When running the module as __main__
+        with pytest.raises(SystemExit) as exc_info:
+            runpy.run_path(str(Path(supabase_validator.__file__)), run_name="__main__")
+
+        # Then it exits with code 0
+        assert exc_info.value.code == 0
+
+    def test_secrets_exempt_markers_should_only_exempt_postgres_dsns_not_other_secrets(self, tmp_path):
+        """EXEMPT_MARKERS only exempt PostgreSQL DSNs, never API keys, SA JSON, or JWTs."""
+        # Given non-exempt source files containing non-DSN secrets alongside exempt marker words
+        samples = {
+            "openrouter.py": 'KEY = "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef"  # example\n',
+            "openai_proj.py": 'KEY = "sk-proj-AbCdEf1234567890_abcdef1234567890abcdef"  # localhost\n',
+            "sb_secret.py": 'KEY = "sb_secret_AbCdEfGhIjKlMnOpQrStUvWxYz0123"  # dummy\n',
+            "sb_pat.py": f'KEY = "{"sbp_" + "0123456789abcdef" * 2 + "01234567"}"  # placeholder\n',
+            "sa.json": '{"type": "service_account", "project_id": "example-proj", "private_key_id": "abc123"}\n',
+            "jwt.py": (
+                'TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'
+                'eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"  # example\n'
+            ),
+        }
+
+        # When scanning each file
+        for filename, content in samples.items():
+            f = tmp_path / "src" / filename
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(content)
+            violations = scan_file_for_secrets(f)
+            # Then every non-DSN secret is still flagged despite the marker word
+            assert len(violations) > 0, f"Expected {filename} not to be exempted by EXEMPT_MARKERS"
+
+    def test_secrets_service_account_should_flag_multiline_json_regardless_of_key_order(self, tmp_path):
+        """Multi-line pretty-printed GCP service_account JSON is flagged in either key order."""
+        # Given pretty-printed GCP service-account JSON files in forward and reversed key order
+        forward_sa = tmp_path / "src" / "sa_forward.json"
+        forward_sa.parent.mkdir(parents=True, exist_ok=True)
+        forward_sa.write_text(
+            '{\n  "type": "service_account",\n  "project_id": "bollinger-prod",\n  "private_key_id": "abc123def456"\n}\n'
+        )
+
+        reversed_sa = tmp_path / "src" / "sa_reversed.json"
+        reversed_sa.write_text(
+            '{\n  "private_key_id": "abc123def456",\n  "project_id": "bollinger-prod",\n  "type": "service_account"\n}\n'
+        )
+
+        # When scanning both files
+        forward_violations = scan_file_for_secrets(forward_sa)
+        reversed_violations = scan_file_for_secrets(reversed_sa)
+
+        # Then both are flagged as GCP service-account JSON
+        assert len(forward_violations) == 1
+        assert "GCP service-account JSON" in forward_violations[0]
+        assert len(reversed_violations) == 1
+        assert "GCP service-account JSON" in reversed_violations[0]
+
+    def test_secrets_openai_project_key_should_be_flagged(self, tmp_path):
+        """OpenAI sk-proj- project keys are detected by RESTRICTED_PATTERNS."""
+        # Given a source file containing an sk-proj- OpenAI project key
+        py_file = tmp_path / "src" / "llm.py"
+        py_file.parent.mkdir(parents=True, exist_ok=True)
+        py_file.write_text('OPENAI_API_KEY = "sk-proj-AbCdEf1234567890_abcdef1234567890abcdef"\n')
+
+        # When scanning the file
+        violations = scan_file_for_secrets(py_file)
+
+        # Then the sk-proj- key is flagged
+        assert len(violations) == 1
+        assert "OpenAI API signature" in violations[0]
+
+    def test_secrets_env_should_reject_unquoted_password_and_token_when_not_gitignored(self, tmp_path):
+        """Non-gitignored .env files with unquoted PASSWORD= or TOKEN= assignments are rejected."""
+        # Given non-gitignored .env files with unquoted PASSWORD= and TOKEN=
+        pw_env = tmp_path / "pw" / ".env"
+        pw_env.parent.mkdir(parents=True)
+        pw_env.write_text("DB_PASSWORD=mysecretpassword\n")
+
+        tok_env = tmp_path / "tok" / ".env"
+        tok_env.parent.mkdir(parents=True)
+        tok_env.write_text("AUTH_TOKEN=mysecrettokenvalue\n")
+
+        # When scanning both .env files
+        pw_violations = scan_file_for_secrets(pw_env)
+        tok_violations = scan_file_for_secrets(tok_env)
+
+        # Then both are rejected
+        assert len(pw_violations) == 1
+        assert ".env files with credentials are strictly forbidden" in pw_violations[0]
+        assert len(tok_violations) == 1
+        assert ".env files with credentials are strictly forbidden" in tok_violations[0]
+
 
 class TestTestingInvariants:
     """Tests for testing invariants validator."""
@@ -1053,9 +1412,7 @@ class TestSecrets:
     def test_private_key_flagged(self, tmp_path):
         """Test that private key block is flagged."""
         key_file = tmp_path / "key.pem"
-        key_file.write_text(
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----"
-        )
+        key_file.write_text("-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----")
         violations = scan_file_for_secrets(key_file)
         assert len(violations) == 1
         assert "Private key block" in violations[0]
@@ -1092,9 +1449,7 @@ class TestSecrets:
             capture_output=True,
         )
 
-    def test_secrets_env_should_accept_gitignored_local_env_when_scanning_repo(
-        self, tmp_path, monkeypatch
-    ):
+    def test_secrets_env_should_accept_gitignored_local_env_when_scanning_repo(self, tmp_path, monkeypatch):
         """Test that a local gitignored .env with credentials is accepted."""
         # Given a git repository ignoring .env and a local .env with an API key
         self._init_git_repo(tmp_path)
@@ -1112,9 +1467,7 @@ class TestSecrets:
         assert file_violations == []
         assert exit_code == 0
 
-    def test_secrets_env_should_reject_env_when_staged_with_git_add_force(
-        self, tmp_path, monkeypatch
-    ):
+    def test_secrets_env_should_reject_env_when_staged_with_git_add_force(self, tmp_path, monkeypatch):
         """Test that staging a gitignored .env via git add -f is rejected."""
         # Given a git repository with a gitignored .env containing credentials
         self._init_git_repo(tmp_path)
@@ -1159,17 +1512,13 @@ class TestSecrets:
         assert len(tracked_violations) > 0
         assert exit_code == 1
 
-    def test_secrets_env_should_accept_empty_template_and_reject_populated_template(
-        self, tmp_path, monkeypatch
-    ):
+    def test_secrets_env_should_accept_empty_template_and_reject_populated_template(self, tmp_path, monkeypatch):
         """Test that .env.template allows empty placeholders but rejects real keys."""
         # Given a committed .env.template with empty placeholder values
         self._init_git_repo(tmp_path)
         template_file = tmp_path / ".env.template"
         template_file.write_text('OPENROUTER_API_KEY=""\nOPENAI_API_KEY=""\n')
-        subprocess.run(
-            ["git", "add", ".env.template"], cwd=tmp_path, check=True, capture_output=True
-        )
+        subprocess.run(["git", "add", ".env.template"], cwd=tmp_path, check=True, capture_output=True)
         subprocess.run(
             ["git", "commit", "--no-verify", "-m", "chore: add env template"],
             cwd=tmp_path,
@@ -1183,9 +1532,7 @@ class TestSecrets:
         # When scanning the empty template, then after writing a real API key
         empty_violations = scan_file_for_secrets(template_file)
         empty_exit_code = secrets_main()
-        template_file.write_text(
-            'OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n'
-        )
+        template_file.write_text('OPENROUTER_API_KEY="sk-or-v1-1234567890abcdef1234567890abcdef"\n')
         populated_violations = scan_file_for_secrets(template_file)
         populated_exit_code = secrets_main()
 
@@ -1195,9 +1542,7 @@ class TestSecrets:
         assert len(populated_violations) > 0
         assert populated_exit_code == 1
 
-    def test_secrets_env_should_reject_hardcoded_secrets_when_in_py_or_ts_sources(
-        self, tmp_path, monkeypatch
-    ):
+    def test_secrets_env_should_reject_hardcoded_secrets_when_in_py_or_ts_sources(self, tmp_path, monkeypatch):
         """Test that hardcoded secrets in .py and .ts source files remain rejected."""
         # Given a repository with hardcoded API keys in Python and TypeScript files
         self._init_git_repo(tmp_path)
@@ -1206,9 +1551,7 @@ class TestSecrets:
         py_file = src_dir / "app.py"
         py_file.write_text('OPENROUTER_API_KEY = "sk-or-v1-1234567890abcdef1234567890abcdef"\n')
         ts_file = src_dir / "client.ts"
-        ts_file.write_text(
-            'export const api_key = "sk-or-v1-1234567890abcdef1234567890abcdef";\n'
-        )
+        ts_file.write_text('export const api_key = "sk-or-v1-1234567890abcdef1234567890abcdef";\n')
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(secrets_validator, "REPO_ROOT", tmp_path)
         monkeypatch.setattr(sys, "argv", ["secrets.py"])
@@ -1222,6 +1565,238 @@ class TestSecrets:
         assert len(py_violations) > 0
         assert len(ts_violations) > 0
         assert exit_code == 1
+
+    def test_secrets_restricted_patterns_should_flag_cloud_and_db_credentials_when_present_in_source(self, tmp_path):
+        """New RESTRICTED_PATTERNS flag Postgres DSNs, OpenRouter/Supabase keys, SA JSON, and JWTs."""
+        # Given non-exempt source files containing each restricted credential pattern
+        samples = {
+            "db.py": 'DATABASE_URL = "postgresql://appuser:s3cr3tPass@db.prod.internal:5432/bollinger"\n',
+            "openrouter.py": 'OR_KEY = "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef"\n',
+            "sb_secret.py": 'SB_KEY = "sb_secret_AbCdEfGhIjKlMnOpQrStUvWxYz0123"\n',
+            "sb_pat.py": f'SB_PAT = "{"sbp_" + "0123456789abcdef" * 2 + "01234567"}"\n',
+            "sa.json": '{"type": "service_account", "private_key_id": "abc123def456"}\n',
+            "jwt.py": (
+                'TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'
+                'eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"\n'
+            ),
+        }
+
+        # When scanning each file for secrets
+        results = {}
+        for filename, content in samples.items():
+            f = tmp_path / "src" / filename
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(content)
+            results[filename] = scan_file_for_secrets(f)
+
+        # Then every sample produces at least one violation
+        for filename, violations in results.items():
+            assert len(violations) > 0, f"Expected violation for {filename}, got []"
+
+    def test_secrets_restricted_patterns_should_scan_infra_and_config_globs_when_running_repo_scan(
+        self, tmp_path, monkeypatch
+    ):
+        """Repo scan includes *.yaml, *.yml, *.toml, *.sh, *.tf, and *.tfvars."""
+        # Given separate repo directories each containing a single infra/config file with a real DSN
+        extensions = ["yaml", "yml", "toml", "sh", "tf", "tfvars"]
+        dsn = "postgresql://produser:RealSecret99@db.prod.internal:5432/appdb"
+        exit_codes = {}
+
+        # When running secrets_main() without explicit file arguments (default repo glob scan)
+        for ext in extensions:
+            repo_dir = tmp_path / f"repo_{ext}"
+            repo_dir.mkdir(parents=True)
+            target = repo_dir / f"config.{ext}"
+            target.write_text(f'dsn = "{dsn}"\n')
+            monkeypatch.chdir(repo_dir)
+            monkeypatch.setattr(secrets_validator, "REPO_ROOT", repo_dir)
+            monkeypatch.setattr(sys, "argv", ["secrets.py"])
+            exit_codes[ext] = secrets_main()
+
+        # Then every extension is scanned and causes exit code 1
+        for ext, code in exit_codes.items():
+            assert code == 1, f"Expected exit code 1 for *.{ext}, got {code}"
+
+    def test_secrets_exempt_dsn_should_allow_placeholder_dsns_when_in_non_test_files(self, tmp_path):
+        """Placeholder DSNs in non-test config/infra files are exempt; real DSNs are flagged."""
+        # Given non-test files with placeholder DSNs and one with a real production DSN
+        placeholder_cases = {
+            "local.yaml": "database_url: postgresql://app:secret@localhost:5432/appdb\n",
+            "run.sh": "export DATABASE_URL=postgresql://user:pass@db.internal:5432/appdb\n",
+            "main.tf": 'default = "postgresql://app:secret@db.example.com:5432/appdb"\n',
+            "sample.env.template": "DATABASE_URL=postgresql://app:your_password@db.internal:5432/appdb\n",
+            "pw.yaml": "database_url: postgresql://app:<pw>@db.internal:5432/appdb\n",
+            "password.yaml": "database_url: postgresql://app:<password>@db.internal:5432/appdb\n",
+        }
+        real_file = tmp_path / "infra" / "prod.yaml"
+        real_file.parent.mkdir(parents=True, exist_ok=True)
+        real_file.write_text("database_url: postgresql://produser:RealSecret99@db.prod.internal:5432/appdb\n")
+
+        # When scanning placeholder files and the real DSN file
+        placeholder_violations = {}
+        for filename, content in placeholder_cases.items():
+            f = tmp_path / "infra" / filename
+            f.write_text(content)
+            placeholder_violations[filename] = scan_file_for_secrets(f)
+        real_violations = scan_file_for_secrets(real_file)
+
+        # Then placeholder DSNs produce zero violations and the real DSN is flagged
+        for filename, violations in placeholder_violations.items():
+            assert violations == [], f"Unexpected violation for placeholder {filename}: {violations}"
+        assert len(real_violations) > 0
+
+    def test_secrets_resolve_repo_relative_should_return_none_when_missing_parent_empty_output_or_outside_root(
+        self, tmp_path
+    ):
+        """_resolve_repo_relative returns None for missing parent, empty git output, or outside-root path."""
+        # Given a file with a missing parent directory and an existing file
+        missing_env = tmp_path / "nonexistent_dir" / ".env"
+        existing_env = tmp_path / ".env"
+        existing_env.write_text("FOO=bar\n")
+        other_root = tmp_path / "other_repo"
+        other_root.mkdir()
+
+        # When resolving with a missing parent, empty stdout, and unrelated git root
+        missing_res = secrets_validator._resolve_repo_relative(missing_env)
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["git", "rev-parse"], returncode=0, stdout="", stderr=""
+            )
+            empty_res = secrets_validator._resolve_repo_relative(existing_env)
+
+        with patch("subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=["git", "rev-parse"], returncode=0, stdout=str(other_root) + "\n", stderr=""
+            )
+            outside_res = secrets_validator._resolve_repo_relative(existing_env)
+
+        # Then all three edge cases return None
+        assert missing_res is None
+        assert empty_res is None
+        assert outside_res is None
+
+    def test_secrets_scan_should_skip_exempt_paths_and_unreadable_files_when_scanning(self, tmp_path):
+        """scan_file_for_secrets skips exempt dirs and handles OSError/UnicodeDecodeError gracefully."""
+        # Given a file in an exempt tests/ directory, a binary .env, and a binary .py file
+        exempt_file = tmp_path / "tests" / "fixture_key.py"
+        exempt_file.parent.mkdir(parents=True)
+        exempt_file.write_text('OPENROUTER_API_KEY = "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef"\n')
+
+        binary_env = tmp_path / ".env"
+        binary_env.write_bytes(b"\xff\xfe\x00\x01")
+
+        binary_py = tmp_path / "src" / "blob.py"
+        binary_py.parent.mkdir(parents=True)
+        binary_py.write_bytes(b"\xff\xfe\x00\x01")
+
+        # When scanning each file
+        exempt_violations = scan_file_for_secrets(exempt_file)
+        env_violations = scan_file_for_secrets(binary_env)
+        py_violations = scan_file_for_secrets(binary_py)
+
+        # Then zero violations are returned and no decode errors propagate
+        assert exempt_violations == []
+        assert env_violations == []
+        assert py_violations == []
+
+    def test_secrets_entrypoint_should_exit_zero_when_invoked_as_main(self, tmp_path, monkeypatch):
+        """Executing secrets.py as __main__ invokes sys.exit(main())."""
+        # Given a clean Python file
+        clean_py = tmp_path / "src" / "clean.py"
+        clean_py.parent.mkdir(parents=True)
+        clean_py.write_text("VALUE = 42\n")
+        monkeypatch.setattr(sys, "argv", ["secrets.py", str(clean_py)])
+
+        # When running the module as __main__
+        with pytest.raises(SystemExit) as exc_info:
+            runpy.run_path(str(Path(secrets_validator.__file__)), run_name="__main__")
+
+        # Then it exits with code 0
+        assert exc_info.value.code == 0
+
+    def test_secrets_exempt_markers_should_only_exempt_postgres_dsns_not_other_secrets(self, tmp_path):
+        """EXEMPT_MARKERS only exempt PostgreSQL DSNs, never API keys, SA JSON, or JWTs."""
+        # Given non-exempt source files containing non-DSN secrets alongside exempt marker words
+        samples = {
+            "openrouter.py": 'KEY = "sk-or-v1-0123456789abcdef0123456789abcdef0123456789abcdef"  # example\n',
+            "openai_proj.py": 'KEY = "sk-proj-AbCdEf1234567890_abcdef1234567890abcdef"  # localhost\n',
+            "sb_secret.py": 'KEY = "sb_secret_AbCdEfGhIjKlMnOpQrStUvWxYz0123"  # dummy\n',
+            "sb_pat.py": f'KEY = "{"sbp_" + "0123456789abcdef" * 2 + "01234567"}"  # placeholder\n',
+            "sa.json": '{"type": "service_account", "project_id": "example-proj", "private_key_id": "abc123"}\n',
+            "jwt.py": (
+                'TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'
+                'eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"  # example\n'
+            ),
+        }
+
+        # When scanning each file
+        for filename, content in samples.items():
+            f = tmp_path / "src" / filename
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(content)
+            violations = scan_file_for_secrets(f)
+            # Then every non-DSN secret is still flagged despite the marker word
+            assert len(violations) > 0, f"Expected {filename} not to be exempted by EXEMPT_MARKERS"
+
+    def test_secrets_service_account_should_flag_multiline_json_regardless_of_key_order(self, tmp_path):
+        """Multi-line pretty-printed GCP service_account JSON is flagged in either key order."""
+        # Given pretty-printed GCP service-account JSON files in forward and reversed key order
+        forward_sa = tmp_path / "src" / "sa_forward.json"
+        forward_sa.parent.mkdir(parents=True, exist_ok=True)
+        forward_sa.write_text(
+            '{\n  "type": "service_account",\n  "project_id": "bollinger-prod",\n  "private_key_id": "abc123def456"\n}\n'
+        )
+
+        reversed_sa = tmp_path / "src" / "sa_reversed.json"
+        reversed_sa.write_text(
+            '{\n  "private_key_id": "abc123def456",\n  "project_id": "bollinger-prod",\n  "type": "service_account"\n}\n'
+        )
+
+        # When scanning both files
+        forward_violations = scan_file_for_secrets(forward_sa)
+        reversed_violations = scan_file_for_secrets(reversed_sa)
+
+        # Then both are flagged as GCP service-account JSON
+        assert len(forward_violations) == 1
+        assert "GCP service-account JSON" in forward_violations[0]
+        assert len(reversed_violations) == 1
+        assert "GCP service-account JSON" in reversed_violations[0]
+
+    def test_secrets_openai_project_key_should_be_flagged(self, tmp_path):
+        """OpenAI sk-proj- project keys are detected by RESTRICTED_PATTERNS."""
+        # Given a source file containing an sk-proj- OpenAI project key
+        py_file = tmp_path / "src" / "llm.py"
+        py_file.parent.mkdir(parents=True, exist_ok=True)
+        py_file.write_text('OPENAI_API_KEY = "sk-proj-AbCdEf1234567890_abcdef1234567890abcdef"\n')
+
+        # When scanning the file
+        violations = scan_file_for_secrets(py_file)
+
+        # Then the sk-proj- key is flagged
+        assert len(violations) == 1
+        assert "OpenAI API signature" in violations[0]
+
+    def test_secrets_env_should_reject_unquoted_password_and_token_when_not_gitignored(self, tmp_path):
+        """Non-gitignored .env files with unquoted PASSWORD= or TOKEN= assignments are rejected."""
+        # Given non-gitignored .env files with unquoted PASSWORD= and TOKEN=
+        pw_env = tmp_path / "pw" / ".env"
+        pw_env.parent.mkdir(parents=True)
+        pw_env.write_text("DB_PASSWORD=mysecretpassword\n")
+
+        tok_env = tmp_path / "tok" / ".env"
+        tok_env.parent.mkdir(parents=True)
+        tok_env.write_text("AUTH_TOKEN=mysecrettokenvalue\n")
+
+        # When scanning both .env files
+        pw_violations = scan_file_for_secrets(pw_env)
+        tok_violations = scan_file_for_secrets(tok_env)
+
+        # Then both are rejected
+        assert len(pw_violations) == 1
+        assert ".env files with credentials are strictly forbidden" in pw_violations[0]
+        assert len(tok_violations) == 1
+        assert ".env files with credentials are strictly forbidden" in tok_violations[0]
 
 
 class TestSubrepoFreshness:
@@ -1549,9 +2124,7 @@ class TestDecisionLogValidation:
         record.update(overrides)
         return record
 
-    def test_decision_log_should_pass_all_valid_outcomes_when_kebab_case_schema_complete(
-        self, tmp_path
-    ):
+    def test_decision_log_should_pass_all_valid_outcomes_when_kebab_case_schema_complete(self, tmp_path):
         """decision-log.jsonl accepts all 6 valid outcomes while preserving session-log.jsonl validation."""
         # Given artefacts/build/metrics/decision-log.jsonl covering every valid outcome and a session-log.jsonl
         metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
@@ -1593,9 +2166,7 @@ class TestDecisionLogValidation:
         assert decision_errors == [], f"Expected no decision-log errors, got: {decision_errors}"
         assert session_errors == [], f"Expected no session-log errors, got: {session_errors}"
 
-    def test_decision_log_should_pass_via_cli_metrics_and_autodetect_when_valid(
-        self, tmp_path, monkeypatch, capsys
-    ):
+    def test_decision_log_should_pass_via_cli_metrics_and_autodetect_when_valid(self, tmp_path, monkeypatch, capsys):
         """CLI metrics subcommand and bare path auto-detection accept valid decision-log.jsonl."""
         # Given a valid decision-log.jsonl under artefacts/build/metrics/
         metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
@@ -1617,9 +2188,7 @@ class TestDecisionLogValidation:
         assert explicit_code == 0
         assert autodetect_code == 0
 
-    def test_decision_log_should_reject_missing_required_field_when_kebab_case_field_omitted(
-        self, tmp_path
-    ):
+    def test_decision_log_should_reject_missing_required_field_when_kebab_case_field_omitted(self, tmp_path):
         """Missing any required 14-field kebab-case property fails with the field named."""
         # Given decision-log.jsonl files each missing one required kebab-case field
         metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
@@ -1651,13 +2220,9 @@ class TestDecisionLogValidation:
         errors = validate_metrics_file(decision_log)
 
         # Then validation fails mentioning 'outcome'
-        assert any("outcome" in e.lower() for e in errors), (
-            f"Expected error mentioning invalid outcome, got: {errors}"
-        )
+        assert any("outcome" in e.lower() for e in errors), f"Expected error mentioning invalid outcome, got: {errors}"
 
-    def test_decision_log_should_reject_invalid_confidence_when_out_of_range_or_null_non_degraded(
-        self, tmp_path
-    ):
+    def test_decision_log_should_reject_invalid_confidence_when_out_of_range_or_null_non_degraded(self, tmp_path):
         """Confidence must be within [0.0, 1.0], or null only when outcome is degraded."""
         # Given records with out-of-range confidence and null confidence on a non-degraded record
         metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
@@ -1679,18 +2244,14 @@ class TestDecisionLogValidation:
                 f"Expected error mentioning confidence for {bad_record}, got: {errors}"
             )
 
-    def test_decision_log_should_reject_invalid_timestamp_and_non_numeric_counts_when_malformed(
-        self, tmp_path
-    ):
+    def test_decision_log_should_reject_invalid_timestamp_and_non_numeric_counts_when_malformed(self, tmp_path):
         """Malformed ISO 8601 UTC timestamps and non-numeric token/spend fields are rejected."""
         # Given records with a non-UTC timestamp and non-numeric tokens-in / spend-usd values
         metrics_dir = tmp_path / "artefacts" / "build" / "metrics"
         metrics_dir.mkdir(parents=True)
         decision_log = metrics_dir / "decision-log.jsonl"
 
-        decision_log.write_text(
-            json.dumps(self._decision_record(ts="2026-12-02 12:05:12")) + "\n"
-        )
+        decision_log.write_text(json.dumps(self._decision_record(ts="2026-12-02 12:05:12")) + "\n")
         # When validating the bad timestamp record
         ts_errors = validate_metrics_file(decision_log)
         # Then an error mentioning timestamp / ts is returned
@@ -1698,15 +2259,9 @@ class TestDecisionLogValidation:
             f"Expected timestamp error, got: {ts_errors}"
         )
 
-        decision_log.write_text(
-            json.dumps(self._decision_record(**{"tokens-in": "many", "spend-usd": "free"})) + "\n"
-        )
+        decision_log.write_text(json.dumps(self._decision_record(**{"tokens-in": "many", "spend-usd": "free"})) + "\n")
         # When validating non-numeric token/spend fields
         num_errors = validate_metrics_file(decision_log)
         # Then errors mention the non-numeric fields
-        assert any("tokens-in" in e for e in num_errors), (
-            f"Expected tokens-in error, got: {num_errors}"
-        )
-        assert any("spend-usd" in e for e in num_errors), (
-            f"Expected spend-usd error, got: {num_errors}"
-        )
+        assert any("tokens-in" in e for e in num_errors), f"Expected tokens-in error, got: {num_errors}"
+        assert any("spend-usd" in e for e in num_errors), f"Expected spend-usd error, got: {num_errors}"

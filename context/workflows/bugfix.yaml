@@ -8,7 +8,7 @@ phases:
     parallel: true
     agents:
       - ui-tester          # Reproduce in browser using Chrome DevTools; capture screenshot and console errors
-      - functional-tester  # Run existing test suite to establish baseline; identify which tests fail (if any)
+      - functional-tester  # Run the test suite for the changed unit (package, module, or service) and any direct dependents to establish baseline; identify which tests fail (if any)
     outputs:
       - artefacts/bugfix/reproduce-evidence.md
       - artefacts/bugfix/screenshots/before/
@@ -49,7 +49,7 @@ phases:
     notes:
       - "Spawn functional-tester first; spawn python-coder and/or typescript-coder after the failing test exists"
       - Spawn only the coder(s) relevant to the bug location
-      - Data fixes: use Supabase MCP or migration file depending on scope
+      - Data fixes: use configured database CLI/MCP (`db-platform`) or migration file depending on scope
       - Commit message is the record — see workflow_rules for required content
 
   - id: verify
@@ -59,15 +59,19 @@ phases:
     parallel: true
     agents:
       - ui-tester          # Confirm fix in browser using Chrome DevTools; screenshot required
-      - functional-tester  # Run full test suite; confirm no regressions introduced
+      - functional-tester  # Run the test suite for the changed unit (package, module, or service) and any direct dependents; confirm no regressions introduced
     outputs:
       - artefacts/bugfix/screenshots/after/
       - artefacts/bugfix/verify-evidence.md
+      - artefacts/build/HANDOFF.md
+      - artefacts/build/metrics/session-log.jsonl
     validation:
       - ui-tester provides a screenshot showing the bug is fixed in the running system
       - ui-tester confirms no console errors or network failures related to the bug
-      - functional-tester confirms all tests pass including the new regression test
+      - functional-tester confirms all tests for the changed unit and its direct dependents pass, including the new regression test
       - verify-evidence.md records before/after comparison referencing screenshots
+      - HANDOFF.md is updated with final bugfix summary, Workflow=bugfix, and verification status
+      - Session completion event is appended to artefacts/build/metrics/session-log.jsonl per workspace-conventions.md §3
       - GATE BLOCKS if bug is not fixed or regressions introduced — return to fix phase
     notes:
       - Tests passing is necessary but NOT sufficient — browser evidence is required
@@ -111,7 +115,7 @@ quality_gates:
       - metric: no_new_regressions
         threshold: true
         operator: "=="
-        phase_note: "All tests passing before fix must still pass after fix"
+        phase_note: "All baseline tests for the changed unit and its direct dependents must still pass after fix"
 
 
 workflow_rules:
@@ -123,11 +127,14 @@ workflow_rules:
   # Empirical verification
   - Browser evidence (screenshot + console state) required at reproduce and verify gates — tests alone do not satisfy gates
   - Agents must use Chrome DevTools MCP to inspect the actual running system, not reason from code
-  - Supabase MCP available for DB state inspection when relevant
+  - Configured database CLI/MCP (`db-platform`) available for DB state inspection when relevant
   # Record-keeping
   - The commit message is the record — no separate requirement-gap artefact needed
   - "Commit body must include: (1) what the bug was, (2) causal chain summary, (3) what was changed (code/test/data/docs) and why"
   - Data fixes and doc fixes are part of the same fix, not deferred
+  - Update artefacts/build/HANDOFF.md on completion
+  # Telemetry
+  - Append session lifecycle events (start, handoff, escalate, blocked, complete) to artefacts/build/metrics/session-log.jsonl per workspace-conventions.md §3
   # Tooling
   - Screenshots saved to artefacts/bugfix/screenshots/before/ and after/
   # Compaction safety
@@ -141,6 +148,7 @@ state_recovery:
     - "**/artefacts/README.md"
     - "artefacts/bugfix/dispatch.md"
     - "artefacts/bugfix/reproduce-evidence.md"
+    - "artefacts/build/HANDOFF.md"
 
 # ---
 # Notes (human reference)

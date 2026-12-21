@@ -69,7 +69,7 @@ frontend/
 ## Security
 
 See standards for security implementation:
-- [tech-standards.md §Authentication Architecture](tech-standards.md#authentication-architecture) — Firebase Auth, workload identity, token flows
+- [tech-standards.md §Authentication Architecture](tech-standards.md#authentication-architecture) — Managed identity provider, workload identity, token flows
 - [security-standards.md](security-standards.md) — Input validation, API security, data protection, safe failure principles
 
 ---

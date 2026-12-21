@@ -18,7 +18,7 @@ four things: **when to pick a workflow** (§2), **what each workflow contains**
 | `bugfix` | `bugfix.yaml` | Empirical bug reproduction, fix, and verification — a commit is the record | reproduce and verify gates |
 | `content` | `content.yaml` | Human-facing content creation with writing personas | Editorial review per artefact |
 | `continuous-improvement` | `continuous-improvement.yaml` | Framework improvement — reactive (incident) or proactive (retrospective) | Retrospective discuss gate |
-| `deploy` | `deploy.yaml` | GCP cloud deployment and deployment review, after build local-deployment | deployment-review gate |
+| `deploy` | `deploy.yaml` | Cloud deployment and deployment review, after build local-deployment | deployment-review gate |
 | `design` | `design.yaml` | Discovery through design review — run before build | design-review gate |
 | `derive-spec` | `derive-spec.yaml` | Derive product and technical specifications from a codebase (organised or not) via deterministic indexing + agent synthesis | final review before promotion to `derived/` |
 | `full-test` | `full-test.yaml` | Full-suite testing across all modules — run before merge to main or on demand | quality-check gate |
@@ -86,7 +86,7 @@ message carries causal chain`"]
 - **Reproduce-gate discipline**: root cause must be a code-cited causal chain   (symptom → handler → function → data source → root cause) written into `artefacts/bugfix/reproduce-evidence.md`. Names are not evidence — column,   file, function, or module names describe intent, not implementation. The gate blocks when any step lacks a `file:line` citation from Read/Grep.
 - Spawn order in `fix`: `@functional-tester` writes the failing test **first** (TDD Red, commit it before any code change — git is the compaction recovery point), then only the relevant coder(s) (`@python-coder` / `@typescript-coder`). Do not modify the test to make it pass.
 - `verify` requires **browser evidence** (screenshot `after/` + console state) — a green test suite alone does not satisfy the gate. Full regression run by `@functional-tester` must show no new failures.
-- Data fixes (Supabase MCP or migration) and doc fixes are part of the same fix, never deferred. Screenshots before/after go in `artefacts/bugfix/screenshots/{before,after}/`.
+- Data fixes (configured database CLI/MCP for `db-platform` or migration) and doc fixes are part of the same fix, never deferred. Screenshots before/after go in `artefacts/bugfix/screenshots/{before,after}/`.
 - The commit message is the record: what the bug was, the causal-chain summary, what changed (code/test/data/docs) and why.
 - For the parallel reproduce phase, write `artefacts/bugfix/dispatch.md` before spawning, recording each agent's task and expected output.
 
@@ -201,8 +201,8 @@ agent-incidents.md + portable tasks`"]
 
 ```mermaid
 flowchart TD
-    A["`GCP deployment
-devops (GCP mode)`"] --> B["`Deployment review
+    A["`Cloud deployment
+devops (cloud-platform mode)`"] --> B["`Deployment review
 tech-lead (gate)`"]
     B -->|"staging validated · rollback tested · ≥97%"| C["`Production`"]
     B -->|"failed checks"| A
@@ -211,9 +211,9 @@ tech-lead (gate)`"]
 
 ### Notes for agents
 
-- `@devops` operates in GCP mode (Terraform + gcloud), not Supabase mode — orchestrator names the mode at spawn. Terraform validate + plan before apply; staging before production.
+- `@devops` operates in the declared `cloud-platform` mode (from `.agent-targets`, e.g. `gcp` with Terraform + gcloud) — orchestrator passes `cloud-platform` and injects platform skills at spawn. Terraform validate + plan before apply; staging before production.
 - The rollback plan is mandatory before the gate can APPROVE. Coverage threshold rises to **97%** here (higher than build's 95% quality-review threshold).
-- Run after `build.yaml` local-deployment is complete; deployment-guide and security-checklist land in `artefacts/gcp/`.
+- Run after `build.yaml` local-deployment is complete; deployment-guide and security-checklist land in `artefacts/deploy/{cloud-platform}/` (with `artefacts/gcp/` supported as a backwards-compatible alias when `cloud-platform=gcp`).
 
 ---
 
