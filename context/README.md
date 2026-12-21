@@ -530,63 +530,99 @@ System-One (`Sys1`) calls executed through `context/scripts/decisions/decide.py`
 
 ## For Humans
 
-### Quickstart 
+### Quickstart
 
-This agent harness contains everything you need to build quality software in any of three DevX modes: dev as collaborator, dev as reviewer, dev as orchestrator.
+A portable agentic orchestration harness designed to optimise each side of the Agentic Software Development Lifecycle (ADLC) Iron Triangle — **Autonomy**, **Tokenomics**, and **Intent** — across AI coding runtimes.
 
-The harness is sourced into a ```context/``` folder and must be copied into the repo root to allow the LLM runtime to find and use the harness. This is taken care of in the initialisation script.
+#### For Agents
+
+- **Bootstrap & Refresh**: `./init.sh` is a 20-line shim delegating verbatim to `context/scripts/setup/init_repo.py` (never edit projections by hand; edit canonical files in `context/` and regenerate).
+- **Local Config**: `.agent-targets` stores active `runtimes=`, `decision-engine=`, and `decision-mode=`. Local workstation secrets live in gitignored `.env` (seeded from `.env.template`).
+
+##### Next Context Indexes
+
+| Index | What It Covers |
+| :--- | :--- |
+| [AGENTS.md](AGENTS.md) | Session intake, workflow selection, and runtime entry point |
+| [context/README.md](context/README.md) | Canonical agents, rules, standards, skills, workflows, templates, and model LUT |
+| [context/scripts/README.md](context/scripts/README.md) | `init_repo.py`, `Sys0` validators, adapter generators, `Sys1` decision CLI, and git/PR scripts |
+| [artefacts/README.md](artefacts/README.md) | Product specs, architecture docs, build tasks/handoffs, and test results |
+
+#### For Humans
+
+##### Why This Harness Exists
+
+This repository is an engineering harness for choosing and optimising which side of the ADLC **Iron Triangle** matters most for a given task — **Autonomy** (how long agents run safely), **Tokenomics** (putting the right tokens and models on the right work), and **Intent** (preserving requirements through deterministic `Sys0`, calibrated `Sys1`, and semantic `Sys2` gates).
+
+##### Prerequisites
+
+- `git`, `git-subrepo`, and `uv`
+- Seed local secrets once from the template: `cp .env.template .env` (never committed; `.envrc` loads it automatically if you use `direnv`, and agent subshells load it directly via `env_loader.py`)
+
+##### Using `./init.sh`
+
+`./init.sh` bootstraps a new project seeded from `start-here`, refreshes an existing repository, and wraps `git subrepo` sync workflows:
+
+| Switch | Short | Description |
+| :--- | :--- | :--- |
+| `--project name <name>` | `-p n <name>` | Set project name in `pyproject.toml` and `README.md` |
+| `--project desc <desc>` | `-p d <desc>` | Set project description |
+| `--decision engine <eng>` | `-d e <eng>` | Set `Sys1` engine (`openrouter`, `typesafe`, `local`, `off`) |
+| `--decision mode <mode>` | `-d m <mode>` | Set `decision-mode` (`system-one`, `off`) |
+| `--subrepo <name>` | `-s <name>` | Enable/clone a subrepo (`context`, `typst`) |
+| `--subrepo prune <name>` | `-s p <name>` | Remove a subrepo |
+| `--subrepo down [name]` | `-s d [name]` | Pull configured subrepo(s) downstream and regenerate adapters |
+| `--subrepo up [name]` | `-s u [name]` | Verify drift & tests, then push subrepo changes upstream |
+| `--runtime <targets>` | `-r <targets>` | Target runtimes (`all` or comma-separated `gemini,claude,cline,github,openai`) |
+| `--git-remote <url>` | `-u <url>` | Set `origin` git remote URL |
+| `--yolo` | `-y` | Non-interactive defaults (subrepos: `context,typst`; runtimes: `cline,gemini`) |
+| `--dry-run` | `-n` | Preview planned actions/paths and run read-only API pre-flight without writing to disk |
+| `--help` | `-h` | Show full usage help |
+
+**Common workflows:**
 
 ```bash
-./init.sh
+./init.sh                                     # Interactive setup (or refresh/push/reconfigure menu in existing repos)
+./init.sh -y                                  # Non-interactive defaults (context + typst, cline + gemini)
+./init.sh -s d                                # Pull latest subrepos downstream and regenerate runtime projections
+./init.sh -s u                                # Verify drift & tests, then push local subrepo improvements upstream
+./init.sh -n                                  # Dry-run inventory + derived API/balance pre-flight check
+./init.sh -p n my-app -d e openrouter -d m system-one -y
 ```
 
+##### Bootstrap Workflows
 
-#### Quick commands
+How you use `./init.sh` depends on the state of the repository:
 
-1. Update harness: pull latest version of harness into your repo
+1. **Fresh repository (no `context/` directory yet)**
+   - Copy `init.sh` into the repository root (and commit it if you want a clean working tree afterwards).
+   - Run `./init.sh` (or `./init.sh -y` for defaults).
+   - Because `context/` does not exist, `init.sh` runs `git subrepo clone https://github.com/Schmoiger/agents-framework.git context -b main` and then executes `context/scripts/setup/init_repo.py` to project configs, hooks, and subrepos.
 
-```bash
-git subrepo pull context
-```
+2. **Repository already has a valid `context/` subrepo (with `context/.gitrepo`)**
+   - If `context/` already has `context/scripts/setup/init_repo.py`, pull the latest subrepo updates via:
+     ```bash
+     ./init.sh -s down context
+     ```
+     (or `./init.sh -s d`, which pulls configured subrepos down from upstream before running setup).
+   - If `context/` is an older `git-subrepo` checkout without `init_repo.py`, commit `init.sh` first so `git status` is clean, then run `./init.sh` and answer `y` to `Pull latest context/ subrepo now?`.
 
-2. Smart update: updated local harness with only changed or new files (default)
+3. **Repairing a repository with a legacy or broken `context/` (no `.gitrepo`, or a copied `.gitrepo`)**
+   - `init.sh` cannot overwrite a non-subrepo `context/` directory in place. To repair it:
+     1. Commit `init.sh` (if you copied or updated it) so your working tree is clean.
+     2. Remove the old `context/` directory and commit the removal (if an old `commit-msg` hook fails because `context/` was just removed, use `--no-verify` for that intermediate commit):
+        ```bash
+        git rm -rf context && rm -rf context
+        git commit --no-verify -m "chore(context): remove old context before subrepo clone"
+        ```
+     3. Run `./init.sh`. Since `context/` no longer exists, `init.sh` clones `agents-framework.git` into `context/` via `git subrepo clone` and runs `init_repo.py`.
+   - **Note**: If the repository still has an old `.pre-commit-config.yaml` pointing to a deleted validator path, `git subrepo clone` may fail on its final `git commit` step. In that case, commit the staged `context/` with `git commit --no-verify`, then re-run `./init.sh` so `init_repo.py` updates `.pre-commit-config.yaml`.
 
-```bash
-uv run python context/scripts/generators/generate_adapters.py
-```
+##### Further Reading
 
-3. Push local updates to the harness back upstream
-
-```bash
-git subrepo push context
-```
-
-
-#### What's included
-
-- **15 specialised agents** - Product discovery, architecture, coding, ui, review, testing, deployment, harness analysis and (multi-agent) orchestration
-- **13 standards** - Coding, testing, architecture, tech stack, documentation, security
-- **10 rules** - Enforceable constraints with automated validators
-- **10 workflows** - Including build (Detroit TDD), design, derive-spec, prototype, content, deploy, bugfix, full-test, small tasks, and continuous-improvement (incident + retrospective modes)
-- **5 runtime adapters** - Antigravity/Gemini, Claude Code, Cline, GitHub Copilot, OpenAI/Codex
-- **1 unified generator CLI** - Deterministic compilation with smart change detection and drift prevention
-- **System-One (`Sys1`) decision CLI** - Calibrated triage and gating (`context/scripts/decisions/decide.py`) with 1:1 co-located rubrics (`gates/`)
-
-
-#### Runtime Telemetry & Session Token Tracking
-
-The framework tracks cumulative token consumption directly from the underlying AI development runtimes and appends `Sys1` decision telemetry (`artefacts/build/metrics/decision-log.jsonl`) into `decisions=<calls>/<in>/<out>/$<usd>[/degraded]` on the `Agent-Session:` git trailer. Runtime extraction relies on internal storage patterns because no vendor provides a public, frozen API for local telemetry, so extraction warns rather than blocking commits.
-
-
-#### Further reading
-
-- **Getting started**: See `context/README.md` - Complete guide for agents and humans
-- **Workflow guide**: See `AGENTS.md` / `CLAUDE.md` - Auto-generated orchestration guides
-- **Agent reference**: See `context/agents/` - Individual agent definitions
-- **Standards**: See `context/standards/` - Coding, testing, tech stack guidance
-- **Workflows**: See `context/workflows/` - Structured delivery pipelines (TDD, design, derive-spec, prototype, content, deploy, bugfix, full-test, small-task)
-- **System-One decisions**: See `context/skills/system-one-decisions.md` - `Sys1` gate procedure, `decision-mode` precedence, and fault handling
-- **Validators**: See `context/scripts/validators/README.md` - Pre-commit consistency validators
+- [Context Directory Guide](context/README.md) — Complete inventory of agents, standards, rules, skills, and workflows
+- [Hive Mind: Designing a Harness for the Agentic SDLC](context/docs/agentic-framework.md) — The Iron Triangle and architectural rationale
+- [Hive Mind: Framework Reference](context/docs/agentic-framework-reference.md) — Phase-by-phase workflow, validator, and telemetry reference
 
 
 ### Context Architecture

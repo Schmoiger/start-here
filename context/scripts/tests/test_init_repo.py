@@ -399,6 +399,46 @@ def test_subrepo_down_should_pull_and_regenerate_adapters_when_clean(
     init_repo = _load_init_repo()
 
     executed_cmds: list[list[str]] = []
+    subrepo_envs: list[dict[str, str] | None] = []
+
+    # io-boundary: stub git/uv subprocesses
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        executed_cmds.append(list(cmd))
+        if "subrepo" in cmd and "pull" in cmd:
+            subrepo_envs.append(kwargs.get("env"))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # When
+    rc = init_repo.main(["-s", "d", "context"])
+
+    # Then
+    assert rc == 0
+    assert any("subrepo" in cmd and "pull" in cmd and "context" in cmd for cmd in executed_cmds)
+    assert subrepo_envs and all(
+        env is not None and env.get("PRE_COMMIT_ALLOW_NO_CONFIG") == "1" for env in subrepo_envs
+    )
+    assert any("generate_adapters.py" in " ".join(cmd) for cmd in executed_cmds)
+    assert (repo / ".pre-commit-config.yaml").is_file()
+    pre_commit_installs = [cmd for cmd in executed_cmds if "pre-commit" in cmd and "install" in cmd]
+    assert len(pre_commit_installs) == 2
+    assert all("--allow-missing-config" in cmd for cmd in pre_commit_installs)
+
+
+def test_subrepo_down_should_preserve_existing_pre_commit_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    repo = _seed_template_repo(tmp_path, with_agent_targets=True)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    custom_cfg = "# custom project config\nrepos: []\n"
+    (repo / ".pre-commit-config.yaml").write_text(custom_cfg, encoding="utf-8")
+    monkeypatch.chdir(repo)
+    init_repo = _load_init_repo()
+
+    executed_cmds: list[list[str]] = []
 
     # io-boundary: stub git/uv subprocesses
     def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -412,8 +452,45 @@ def test_subrepo_down_should_pull_and_regenerate_adapters_when_clean(
 
     # Then
     assert rc == 0
-    assert any("subrepo" in cmd and "pull" in cmd and "context" in cmd for cmd in executed_cmds)
-    assert any("generate_adapters.py" in " ".join(cmd) for cmd in executed_cmds)
+    assert (repo / ".pre-commit-config.yaml").read_text(encoding="utf-8") == custom_cfg
+    assert not any("pre-commit" in cmd and "install" in cmd for cmd in executed_cmds)
+
+
+def test_subrepo_down_should_sync_readme_agent_harness_section(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    repo = _seed_template_repo(tmp_path, with_agent_targets=True)
+    (repo / "context" / ".gitrepo").write_text("[subrepo]\n", encoding="utf-8")
+    (repo / "context" / "README.md").write_text(
+        "# Context\n\n### Quickstart\n\nUpdated harness usage.\n\n#### For Humans\n\nDetails.\n\n### Next\n",
+        encoding="utf-8",
+    )
+    (repo / "README.md").write_text(
+        "# My Project\n\nMy custom description.\n\n## Agent Harness\n\nOld usage.\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(repo)
+    init_repo = _load_init_repo()
+
+    # io-boundary: stub git/uv subprocesses
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    # When
+    rc = init_repo.main(["-s", "d", "context"])
+
+    # Then
+    assert rc == 0
+    readme = (repo / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith("# My Project\n\nMy custom description.\n")
+    assert "Updated harness usage." in readme
+    assert "#### For Humans" in readme
+    assert "Old usage." not in readme
+    assert "### Next" not in readme
 
 
 def test_subrepo_pull_and_clone_should_pass_valid_conventional_commit_messages(
@@ -497,10 +574,13 @@ def test_subrepo_up_should_push_when_drift_and_tests_pass(
     init_repo = _load_init_repo()
 
     executed_cmds: list[list[str]] = []
+    subrepo_envs: list[dict[str, str] | None] = []
 
     # io-boundary: stub passing git status, drift, pytest, and subrepo push
     def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         executed_cmds.append(list(cmd))
+        if "subrepo" in cmd and "push" in cmd:
+            subrepo_envs.append(kwargs.get("env"))
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -511,6 +591,9 @@ def test_subrepo_up_should_push_when_drift_and_tests_pass(
     # Then
     assert rc == 0
     assert any("subrepo" in cmd and "push" in cmd and "context" in cmd for cmd in executed_cmds)
+    assert subrepo_envs and all(
+        env is not None and env.get("PRE_COMMIT_ALLOW_NO_CONFIG") == "1" for env in subrepo_envs
+    )
 
 
 @pytest.mark.parametrize("subrepo_flag", [["-s", "d", "context"], ["-s", "u", "context"]])

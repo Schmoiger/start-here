@@ -138,18 +138,27 @@ def _run(
     *,
     cwd: Path | None = None,
     capture: bool = False,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a subprocess command without shell interpolation."""
     try:
         return subprocess.run(
             list(cmd),
             cwd=str(cwd) if cwd else None,
+            env=env,
             text=True,
             capture_output=capture,
             check=False,
         )
     except OSError as exc:
         return subprocess.CompletedProcess(list(cmd), 127, stdout="", stderr=str(exc))
+
+
+def _subrepo_env() -> dict[str, str]:
+    """Return environment allowing pre-commit to skip worktrees lacking a config."""
+    env = dict(os.environ)
+    env["PRE_COMMIT_ALLOW_NO_CONFIG"] = "1"
+    return env
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -447,6 +456,22 @@ def _update_readme_content(readme_content: str, quickstart_content: str) -> str:
     return "\n".join(new_lines)
 
 
+def _sync_readme_quickstart(repo_root: Path) -> None:
+    """Sync the ``## Agent Harness`` section in ``README.md`` from ``context/README.md``."""
+    readme_path = repo_root / "README.md"
+    context_readme = repo_root / "context" / "README.md"
+    if not readme_path.is_file() or not context_readme.is_file():
+        return
+    quickstart = _extract_quickstart(context_readme.read_text(encoding="utf-8"))
+    if not quickstart:
+        return
+    readme_text = readme_path.read_text(encoding="utf-8")
+    updated = _update_readme_content(readme_text, quickstart)
+    if updated != readme_text:
+        readme_path.write_text(updated, encoding="utf-8")
+        _log_success("Updated README.md Agent Harness section")
+
+
 def _update_readme_metadata(repo_root: Path, name: str, desc: str) -> None:
     """Update title, description, and Agent Harness Quickstart in ``README.md``."""
     readme_path = repo_root / "README.md"
@@ -483,6 +508,20 @@ def _discover_subrepos(repo_root: Path) -> list[str]:
         if child.is_dir() and (child / ".gitrepo").is_file():
             found.append(child.name)
     return found
+
+
+def _install_pre_commit_hooks(repo_root: Path) -> None:
+    """Install pre-commit and commit-msg hooks with missing-config tolerance for subrepo worktrees."""
+    _run(
+        ["uv", "run", "pre-commit", "install", "--allow-missing-config"],
+        cwd=repo_root,
+        capture=True,
+    )
+    _run(
+        ["uv", "run", "pre-commit", "install", "--hook-type", "commit-msg", "--allow-missing-config"],
+        cwd=repo_root,
+        capture=True,
+    )
 
 
 def _subrepo_commit_msg(action: str, name: str) -> str:
@@ -529,6 +568,7 @@ def _sync_subrepo_down(
         res = _run(
             ["git", "subrepo", "pull", name, "-m", _subrepo_commit_msg("pull", name)],
             cwd=repo_root,
+            env=_subrepo_env(),
         )
         if res.returncode != 0:
             _log_error(f"git subrepo pull {name} failed (exit {res.returncode}).")
@@ -546,6 +586,15 @@ def _sync_subrepo_down(
             _log_error("Adapter regeneration failed.")
             return res.returncode
         _log_success("Runtime projections regenerated")
+
+    pre_commit_cfg = repo_root / ".pre-commit-config.yaml"
+    template_cfg = repo_root / "context" / "scripts" / "hooks" / "pre-commit-config-template.yaml"
+    if not pre_commit_cfg.is_file() and template_cfg.is_file():
+        shutil.copyfile(template_cfg, pre_commit_cfg)
+        _log_success("Installed .pre-commit-config.yaml from template")
+        _install_pre_commit_hooks(repo_root)
+
+    _sync_readme_quickstart(repo_root)
     return 0
 
 
@@ -591,7 +640,7 @@ def _sync_subrepo_up(
 
     for name in resolved_targets:
         _log_info(f"Pushing upstream subrepo '{name}'...")
-        res = _run(["git", "subrepo", "push", name], cwd=repo_root)
+        res = _run(["git", "subrepo", "push", name], cwd=repo_root, env=_subrepo_env())
         if res.returncode != 0:
             _log_error(f"git subrepo push {name} failed (exit {res.returncode}).")
             return res.returncode
@@ -1051,6 +1100,7 @@ def _sync_subrepos_for_init(repo_root: Path, subrepos: Sequence[str]) -> None:
             _run(
                 ["git", "subrepo", "pull", "context", "-m", _subrepo_commit_msg("pull", "context")],
                 cwd=repo_root,
+                env=_subrepo_env(),
             ).returncode
             == 0
         ):
@@ -1065,6 +1115,7 @@ def _sync_subrepos_for_init(repo_root: Path, subrepos: Sequence[str]) -> None:
                 _run(
                     ["git", "subrepo", "pull", "typst", "-m", _subrepo_commit_msg("pull", "typst")],
                     cwd=repo_root,
+                    env=_subrepo_env(),
                 ).returncode
                 == 0
             ):
@@ -1121,12 +1172,7 @@ def _setup_hooks_and_artefacts(repo_root: Path, *, is_fresh_init: bool) -> None:
         shutil.copyfile(template_cfg, repo_root / ".pre-commit-config.yaml")
         _log_success("Installed .pre-commit-config.yaml from template")
 
-    _run(["uv", "run", "pre-commit", "install"], cwd=repo_root, capture=True)
-    _run(
-        ["uv", "run", "pre-commit", "install", "--hook-type", "commit-msg"],
-        cwd=repo_root,
-        capture=True,
-    )
+    _install_pre_commit_hooks(repo_root)
     _verify_hooks(repo_root)
     _reset_artefacts(repo_root, is_fresh_init=is_fresh_init)
 
