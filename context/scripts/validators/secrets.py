@@ -203,7 +203,7 @@ def _check_env_file(file_path: Path) -> tuple[bool, list[str]]:
     return False, []
 
 
-def _scan_lines_for_secrets(file_path: Path, content: str) -> list[str]:
+def _scan_lines_for_violations(file_path: Path, content: str) -> list[str]:
     """Scan file content for restricted secret patterns."""
     violations: list[str] = []
     sa_type_match = SERVICE_ACCOUNT_TYPE_PATTERN.search(content)
@@ -226,8 +226,8 @@ def _scan_lines_for_secrets(file_path: Path, content: str) -> list[str]:
     return violations
 
 
-def scan_file_for_secrets(file_path: Path) -> list[str]:
-    """Scan a single file for exposed secrets."""
+def _scan_file_violations(file_path: Path) -> list[str]:
+    """Scan a single file and return formatted violation descriptions."""
     if _is_env_file(file_path):
         handled, env_violations = _check_env_file(file_path)
         if handled:
@@ -240,7 +240,12 @@ def scan_file_for_secrets(file_path: Path) -> list[str]:
     if content is None:
         return []
 
-    return _scan_lines_for_secrets(file_path, content)
+    return _scan_lines_for_violations(file_path, content)
+
+
+def scan_file_for_secrets(file_path: Path) -> list[str]:
+    """Scan a single file for exposed secrets."""
+    return _scan_file_violations(file_path)
 
 
 def _iter_scannable_files(root: Path) -> list[Path]:
@@ -268,13 +273,12 @@ def main() -> int:
 
     all_violations: list[str] = []
     for f in files:
-        all_violations.extend(scan_file_for_secrets(f))
+        all_violations.extend(_scan_file_violations(f))
 
     if all_violations:
         print("❌ Secrets invariant violations detected (context/rules/secrets.md):", file=sys.stderr)
         for v in all_violations:
-            # Violation strings contain only file:line and pattern label, never raw secrets.
-            print(f"  {v}", file=sys.stderr)  # lgtm[py/clear-text-logging-sensitive-data]
+            print(f"  {v}", file=sys.stderr)
         return 1
 
     print("✅ Secrets invariants verified")
