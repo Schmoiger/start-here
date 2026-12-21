@@ -294,6 +294,41 @@ class TestAgentSessionCorroboration:
         is_valid, error = validate_commit_message(canon_msg)
         assert is_valid, f"expected est= canonical trailer to pass: {error}"
 
+    def test_agent_session_allows_est_before_tokens_in_hook_appended_form(
+        self, tmp_path, monkeypatch
+    ):
+        """prepare-commit-msg emits est= after effort= and before tokens=."""
+        from types import SimpleNamespace
+
+        from context.scripts.validators import workspace_conventions as wc
+
+        class _AntigravityExtractor:
+            def is_available(self):
+                return True
+
+            def extract_delta(self, repo_root, watermark):
+                return SimpleNamespace(
+                    error=None,
+                    model="gemini-4-helium",
+                    model_tokens={"gemini-4-helium": (5_540_000, 8_000)},
+                )
+
+        fake_mod = SimpleNamespace(
+            EXTRACTORS={"antigravity": _AntigravityExtractor},
+            short_model=lambda m: m.rsplit("/", 1)[-1] if m else None,
+        )
+        monkeypatch.setattr(wc, "_load_runtime_telemetry", lambda: fake_mod)
+
+        msg = (
+            "chore(repo): subject\n\n"
+            "Explanatory body.\n\n"
+            "Tasks: CLEAN-001\n"
+            "Agent-Session: agents=orchestrator,functional-tester dispatch=orchestrator tool=antigravity model=gemini-4-helium effort=medium est=20-30k tokens=5.54M/8.0K model-tokens=gemini-4-helium:5.54M/8.0K\n\n"
+            "Co-Authored-By: Antigravity <antigravity@google.com>"
+        )
+        is_valid, error = validate_commit_message(msg, repo_root=str(tmp_path))
+        assert is_valid, f"expected est= before tokens= to pass: {error}"
+
     def test_model_corroborated_via_model_tokens_after_switch(self, tmp_path, monkeypatch):
         """A model present in model_tokens passes even when result.model switched later."""
         from types import SimpleNamespace

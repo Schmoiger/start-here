@@ -132,8 +132,8 @@ AGENT_SESSION_PATTERN = re.compile(
     + _EST_OPT
     + r"(?:\s+decisions=\d+(?:/\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?/\$\d+(?:\.\d+)?(?:/degraded)?)?"
     r"|"
-    # Hook-appended form: prepare-commit-msg appends tool=, model=, effort=, tokens=,
-    # agent-tokens=, model-tokens=, est=, and optional decisions= to a trailer authored without them.
+    # Hook-appended form: prepare-commit-msg appends tool=, model=, effort=, est=, tokens=,
+    # agent-tokens=, model-tokens=, and optional decisions= to a trailer authored without them.
     r"agents=[a-z0-9,-]+"
     r"(?:\s+duration=\d+[mh])?"
     r"(?:\s+dispatch=(?:human|orchestrator))?"
@@ -141,6 +141,7 @@ AGENT_SESSION_PATTERN = re.compile(
     r"(?:\s+approvals=\d+)?"
     r"(?:\s+tool=[a-z0-9-]+)(?:\s+model=[a-z0-9.-]+)"
     + _EFFORT_OPT
+    + _EST_OPT
     + r"(?:\s+tokens=\d+(?:\.\d+)?[KkMm]?/\d+(?:\.\d+)?[KkMm]?)?"
     + _AGENT_TOKENS_OPT
     + _MODEL_TOKENS_OPT
