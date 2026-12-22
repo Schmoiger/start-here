@@ -135,7 +135,7 @@ This repository is an engineering harness for choosing and optimising which side
 | :--- | :--- | :--- |
 | `--project name <name>` | `-p n <name>` | Set project name in `pyproject.toml` and `README.md` |
 | `--project desc <desc>` | `-p d <desc>` | Set project description |
-| `--decision engine <eng>` | `-d e <eng>` | Set `Sys1` engine (`openrouter`, `typesafe`, `local`, `off`) |
+| `--decision engine <eng>` | `-d e <eng>` | Set `Sys1` engine (`openrouter[:jev|gemini|haiku]`, `agy[:gemini]`, `typesafe`, `local`, `off`) |
 | `--decision mode <mode>` | `-d m <mode>` | Set `decision-mode` (`system-one`, `off`) |
 | `--subrepo <name>` | `-s <name>` | Enable/clone a subrepo (`context`, `typst`) |
 | `--subrepo prune <name>` | `-s p <name>` | Remove a subrepo |
