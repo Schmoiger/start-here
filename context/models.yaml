@@ -24,23 +24,42 @@ tiers:
     description: "Fast structured decision model for routing, classification, and decision points — returns a typed, predictable answer rather than generated prose."
     cost_tier: "low"
     effort: "none"
-    token_budget_guideline: "Sys1 input payload <= 1,000 tokens (max-input-tokens: 700 on Phase 1 rubrics) with max-output-tokens: 1000 headroom for routed reasoning models (typesafe/jev-router)"
+    token_budget_guideline: "Asymmetric Sys1 budgets: 8,000-16,000 input tokens for diff/spec gates, 2,000 for compact gates (fitness, route-tier, surface-classify); max-output-tokens: 250 ($0 output on native Decisions API)"
     typical_tasks:
       - Request/model routing and agent tool-call gating
       - Classification and tagging at scale
       - Structured yes/no and precedence decisions before dispatching heavier tiers
     default-provider: "openrouter"
-    max-total-tokens: 1000  # Sys1 input payload budget (<= 1,000 tokens); Phase 1 rubrics reserve max-output-tokens: 1000 headroom for routed reasoning models
+    default-model: "~typesafe/jev-latest"
+    max-total-tokens: 16000  # Default ceiling for diff/spec Sys1 payloads; compact gates declare max-input-tokens: 2000
+    max-output-tokens: 250   # Hard output cap for non-Decisions-API transports ($0 output on native Decisions API)
     retry-max-attempts: 3
+    shadow-short-circuit: true
     providers:
       openrouter:
         family: "jev"
         runtime-alias: "~typesafe/jev-latest"
-        model-slug: "typesafe/jev-router"
+        model-slug: "~typesafe/jev-latest"
+        default-model: "~typesafe/jev-latest"
+        models:
+          jev: "~typesafe/jev-latest"
+          gemini: "~google/gemini-decision-latest"
+          haiku: "anthropic/claude-haiku-5.5"
         base-url: "https://openrouter.ai/api/v1"
+        decisions-endpoint: "https://openrouter.ai/api/alpha/decisions"
         preflight-endpoint: "https://openrouter.ai/api/v1/auth/key"
         api-key-env: "OPENROUTER_API_KEY"
-        resolution: "OpenRouter-hosted TypeSafe Jev structured decision model"
+        resolution: "OpenRouter native Decisions API (POST /api/alpha/decisions) for jev/gemini; explicit openrouter:haiku only for chat completions"
+      agy:
+        family: "gemini"
+        runtime-alias: "gemini-4-hydrogen-low"
+        model-slug: "gemini-4-hydrogen-low"
+        default-model: "gemini-4-hydrogen-low"
+        models:
+          gemini: "gemini-4-hydrogen-low"
+        base-url: ""
+        api-key-env: "GEMINI_API_KEY"
+        resolution: "Local Antigravity CLI (agy --print) or in-session flash_lite delegate; graceful non-blocking advisory-warn skip in headless CI without agy (no bespoke GEMINI_API_KEY REST client in lean Step 3)"
       typesafe:
         family: "jev"
         runtime-alias: "~typesafe/jev-latest"
@@ -66,18 +85,78 @@ tiers:
       tasks-review:
         threshold: 0.90
         allow-zero-reviewer: true
+        max-input-tokens: 16000
+        max-output-tokens: 250
       test-plan-review:
-        threshold: 0.85
+        threshold: 0.92
         allow-zero-reviewer: false
-        narrow-only: true
+        narrow-only: false
+        shadow-short-circuit: true
+        max-input-tokens: 16000
+        max-output-tokens: 250
       sprint-review:
-        threshold: 0.85
+        threshold: 0.92
         allow-zero-reviewer: false
-        narrow-only: true
+        narrow-only: false
+        shadow-short-circuit: true
+        max-input-tokens: 16000
+        max-output-tokens: 250
       final-holistic-review:
         threshold: 0.90
         allow-zero-reviewer: false
         narrow-only: true
+        max-input-tokens: 16000
+        max-output-tokens: 250
+      compliance:
+        threshold: 0.90
+        allow-zero-reviewer: false
+        max-input-tokens: 12000
+        max-output-tokens: 250
+      safety:
+        threshold: 0.90
+        allow-zero-reviewer: false
+        max-input-tokens: 12000
+        max-output-tokens: 250
+      fitness:
+        threshold: 0.85
+        allow-zero-reviewer: true
+        max-input-tokens: 2000
+        max-output-tokens: 250
+      prune:
+        threshold: 0.90
+        allow-zero-reviewer: true
+        max-input-tokens: 8000
+        max-output-tokens: 250
+      derive-drift:
+        threshold: 0.85
+        allow-zero-reviewer: true
+        max-input-tokens: 16000
+        max-output-tokens: 250
+      triage:
+        threshold: 0.85
+        allow-zero-reviewer: true
+        max-input-tokens: 8000
+        max-output-tokens: 250
+      intent-check:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        max-input-tokens: 16000
+        max-output-tokens: 250
+      test-intent:
+        threshold: 0.85
+        allow-zero-reviewer: false
+        max-input-tokens: 12000
+        max-output-tokens: 250
+      route-tier:
+        threshold: 0.85
+        allow-zero-reviewer: true
+        max-input-tokens: 2000
+        max-output-tokens: 250
+      surface-classify:
+        threshold: 0.85
+        allow-zero-reviewer: true
+        max-input-tokens: 2000
+        max-output-tokens: 250
     protected-paths:
       - "**/migrations/**"
       - "**/*schema*.sql"

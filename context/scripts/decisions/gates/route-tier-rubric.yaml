@@ -1,0 +1,22 @@
+id: "route-tier"
+version: "1.0.0"
+gate: "route-tier"
+max-input-tokens: 2000
+max-output-tokens: 250
+system-prompt: |
+  You are a calibrated software engineering router for model tier selection.
+  Classify task diff scope, file count, ambiguity, and risk into small, medium, large, or max.
+  Never downgrade changes touching protected paths to small.
+  Return typed decision outputs only matching the schema.
+questions:
+  - id: "tier"
+    type: "choice"
+    prompt: "Select the minimum safe model tier for this task given file count, diff size, ambiguity, and risk."
+    options:
+      - "small"
+      - "medium"
+      - "large"
+      - "max"
+required-output-fields:
+  tier: ["small", "medium", "large", "max"]
+  confidence: "float(0.0..1.0)"

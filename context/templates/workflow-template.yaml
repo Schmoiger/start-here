@@ -1,0 +1,35 @@
+# Workflow Template
+# Canonical schema reference for context/workflows/*.yaml.
+# All existing workflows remain valid without specifying optional fields.
+
+name: "{workflow-name}"             # MANDATORY: unique workflow identifier
+description: "{one-line summary}"   # MANDATORY: concise workflow purpose
+
+phases:                             # MANDATORY: ordered DAG of workflow phases
+  - id: "{phase-id}"                # MANDATORY: unique phase slug (kebab-case)
+    name: "{Phase Name}"            # MANDATORY: human-readable phase title
+    agents:                         # MANDATORY: list of agent names (must exist in context/agents/)
+      - "{agent-name}"
+
+    # --- Optional phase fields ---
+    depends_on: []                  # Optional: list of upstream phase IDs
+    outputs: []                     # Optional: expected deliverable paths or artefacts
+    validation: []                  # Optional: checks / Definition of Done criteria
+    notes: []                       # Optional: phase guidance notes for the orchestrator
+    gate: false                     # Optional: true when phase is a blocking quality gate
+    parallel: false                 # Optional: true when multiple agents may run concurrently
+    sequential: false               # Optional: true when agents must execute in listed order
+    optional: false                 # Optional: true when phase may be skipped when inapplicable
+    mode: ""                        # Optional: named agent mode (e.g. elicitation, structuring)
+    scope: ""                       # Optional: phase file or domain scope hint
+
+    # Optional persona selection (orthogonal to agents; see context/README.md § Personas).
+    # Allowed values:
+    #   - omitted or "none"          -> no persona applied
+    #   - "<name>"                   -> pinned persona (must exist and satisfy applies_to for every phase agent)
+    #   - "auto"                     -> orchestrator chooses a matching persona (or asks at intake if subjective)
+    #   - ["<name-a>", "<name-b>"]   -> candidate list; orchestrator chooses one (each must satisfy applies_to)
+    persona: none
+
+quality_gates: []                   # Optional: cross-phase gate definitions
+workflow_rules: []                  # Optional: workflow-wide constraints

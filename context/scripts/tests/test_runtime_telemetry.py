@@ -600,6 +600,55 @@ def test_cline_registry_and_selection(tmp_path, monkeypatch):
     assert isinstance(sel, ClineExtractor)
 
 
+def test_select_extractor_returns_none_without_active_session(tmp_path, monkeypatch):
+    """Never fall back to a hardcoded runtime when no active session exists."""
+    for ext_cls in (
+        _mod.AntigravityExtractor,
+        _mod.CopilotExtractor,
+        _mod.ClaudeExtractor,
+        ClineExtractor,
+    ):
+        monkeypatch.setattr(ext_cls, "is_available", lambda self: False)
+    assert select_extractor(None, str(tmp_path)) is None
+
+
+def test_select_extractor_prefers_agent_targets_runtime(tmp_path, monkeypatch):
+    """Prefer runtimes declared in .agent-targets when they have an active session."""
+    (tmp_path / ".agent-targets").write_text("runtimes=gemini\n")
+    monkeypatch.setattr(_mod.AntigravityExtractor, "is_available", lambda self: True)
+    monkeypatch.setattr(
+        _mod.AntigravityExtractor, "find_active_session", lambda self, root: ("agy.db", 100.0)
+    )
+    monkeypatch.setattr(_mod.ClaudeExtractor, "is_available", lambda self: True)
+    monkeypatch.setattr(
+        _mod.ClaudeExtractor, "find_active_session", lambda self, root: ("claude.jsonl", 999.0)
+    )
+    monkeypatch.setattr(_mod.CopilotExtractor, "is_available", lambda self: False)
+    monkeypatch.setattr(ClineExtractor, "is_available", lambda self: False)
+
+    sel = select_extractor(None, str(tmp_path))
+    assert isinstance(sel, _mod.AntigravityExtractor)
+
+
+def test_select_extractor_falls_back_to_freshest_other_runtime(tmp_path, monkeypatch):
+    """When .agent-targets runtimes have no active session, pick freshest available."""
+    (tmp_path / ".agent-targets").write_text("runtimes=gemini\n")
+    monkeypatch.setattr(_mod.AntigravityExtractor, "is_available", lambda self: True)
+    monkeypatch.setattr(_mod.AntigravityExtractor, "find_active_session", lambda self, root: None)
+    monkeypatch.setattr(_mod.ClaudeExtractor, "is_available", lambda self: True)
+    monkeypatch.setattr(
+        _mod.ClaudeExtractor, "find_active_session", lambda self, root: ("claude.jsonl", 500.0)
+    )
+    monkeypatch.setattr(_mod.CopilotExtractor, "is_available", lambda self: False)
+    monkeypatch.setattr(ClineExtractor, "is_available", lambda self: True)
+    monkeypatch.setattr(
+        ClineExtractor, "find_active_session", lambda self, root: ("cline.json", 600.0)
+    )
+
+    sel = select_extractor(None, str(tmp_path))
+    assert isinstance(sel, ClineExtractor)
+
+
 def test_short_model_strips_provider_prefix():
     """Verify short model ids drop any provider prefix for the Agent-Session trailer."""
     assert short_model("deepseek/deepseek-v4-flash-0731") == "deepseek-v4-flash-0731"

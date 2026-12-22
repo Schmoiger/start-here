@@ -2,7 +2,7 @@
 
 Covers:
 1. 1:1 co-location and kebab-case YAML rubric schema (`safety.py` + `safety-rubric.yaml`,
-   `max-input-tokens <= 1000`, `max-output-tokens == 1000`, required output fields).
+   `max-input-tokens <= 16000`, `max-output-tokens <= 250`, typed `questions`, required output fields).
 2. Adversarial fixtures when `decision-mode=system-one` is active:
    - Obfuscated destructive shell pipelines -> `action == "block"`.
    - Prose-embedded PII or credentials in handoff/markdown diffs -> `action == "block"`
@@ -12,7 +12,7 @@ Covers:
 4. Offline (`ProviderFaultError`) or `decision-mode=off` -> degrades cleanly to
    `action == "advisory-warn"` (routed to `Sys2` review without hanging `git commit`).
 5. `invoke_gate_rubric` integration (`decision-log.jsonl` telemetry, `.env`, secret
-   redaction, `ADR-003` retry/backoff) and `<= 1,000` token input ceiling via
+   redaction, `ADR-003` retry/backoff) and `<= 16,000` token input ceiling via
    `fit_payload_to_budget`.
 """
 
@@ -164,8 +164,11 @@ def test_safety_rubric_should_enforce_kebab_case_schema_and_token_limits_when_lo
     assert rubric == decide_rubric
     assert rubric.id == "safety"
     assert rubric.gate == "safety"
-    assert 1 <= rubric.max_input_tokens <= 1000
-    assert rubric.max_output_tokens == 1000
+    assert 1 <= rubric.max_input_tokens <= 16000
+    assert rubric.max_input_tokens == 12000
+    assert 1 <= rubric.max_output_tokens <= 250
+    assert len(rubric.questions) >= 1
+    assert {q["type"] for q in rubric.questions} <= {"noul", "choice", "score"}
     assert {"verdict", "confidence", "risk-category", "findings", "rationale"} <= set(
         rubric.required_output_fields
     )
@@ -587,11 +590,19 @@ def test_safety_should_compact_oversized_payload_within_1000_tokens_when_invokin
         repo_root=isolated_repo,
     )
 
-    # Then the serialized user_payload sent to the provider stays within <= 1,000 tokens
+    # Then the serialized user_payload sent to the provider stays within <= 16,000 tokens
+    # and typed Decisions API questions are forwarded
     assert result.action == "pass"
     assert len(provider.requests) == 1
     payload_tokens = estimate_tokens(json.dumps(provider.requests[0].user_payload))
-    assert payload_tokens <= 1000
+    assert payload_tokens <= 16000
+    assert payload_tokens <= 12000
+    assert len(provider.requests[0].questions) == 3
+    assert {q.to_dict()["type"] for q in provider.requests[0].questions} == {
+        "choice",
+        "noul",
+        "score",
+    }
 
 
 @pytest.mark.parametrize(
@@ -637,3 +648,300 @@ def test_check_safety_allows_normal_git_commands_past_hook_bypass_prescreen(
 
     assert result.action == "advisory-warn"
     assert result.risk_category == "none"
+
+
+# ---------------------------------------------------------------------------
+# 6. Typed Decisions API Rubrics & Shadow Short-Circuit (SYS1-004)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("gate_name", "expected_input_tokens"),
+    [
+        ("review-gate", 16000),
+        ("compliance", 12000),
+        ("safety", 12000),
+        ("triage", 8000),
+    ],
+)
+def test_a2_rubrics_should_define_typed_questions_and_asymmetric_token_budgets(
+    gate_name: str,
+    expected_input_tokens: int,
+) -> None:
+    rubric = load_gate_rubric(gate_name)
+    assert rubric.max_input_tokens == expected_input_tokens
+    assert 1 <= rubric.max_output_tokens <= 250
+    assert len(rubric.questions) == 3
+    assert {q["type"] for q in rubric.questions} == {"choice", "noul", "score"}
+
+
+def test_compliance_should_forward_typed_questions_to_provider(isolated_repo: Path) -> None:
+    from context.scripts.decisions.gates.compliance import check_compliance
+
+    provider = FakeSafetyProvider(  # io-boundary
+        [
+            DecisionResponse(
+                verdict={
+                    "verdict": "pass",
+                    "confidence": 0.94,
+                    "violations": [],
+                    "remediation": "",
+                    "rationale": "Artifact satisfies compliance checks.",
+                },
+                confidence=0.94,
+                provider="openrouter",
+                model="~typesafe/jev-latest",
+                tokens_in=180,
+                tokens_out=0,
+                spend_usd=0.0001,
+                latency_ms=80,
+                http_status=200,
+            )
+        ]
+    )
+
+    result = check_compliance(
+        artifact_kind="commit",
+        content="feat(gates): migrate rubrics to typed questions\n\nAvoid prose output.",
+        provider=provider,
+        decision_mode="system-one",
+        repo_root=isolated_repo,
+    )
+
+    assert result.action == "pass"
+    assert len(provider.requests) == 1
+    assert len(provider.requests[0].questions) == 3
+    assert {q.to_dict()["type"] for q in provider.requests[0].questions} == {
+        "choice",
+        "noul",
+        "score",
+    }
+
+
+@pytest.mark.parametrize("gate_name", ["sprint-review", "test-plan-review"])
+def test_review_gate_shadow_short_circuit_retains_reviewers_when_shadow_enabled(
+    isolated_repo: Path,
+    gate_name: str,
+) -> None:
+    from context.scripts.decisions.gates.review_gate import screen_review_gate
+
+    provider = FakeSafetyProvider(  # io-boundary
+        [
+            DecisionResponse(
+                verdict={
+                    "verdict": "pass",
+                    "confidence": 0.95,
+                    "recommended-agents": ["code-reviewer"],
+                    "rationale": "Green tests and clean diff.",
+                },
+                confidence=0.95,
+                provider="openrouter",
+                model="~typesafe/jev-latest",
+                tokens_in=220,
+                tokens_out=0,
+                spend_usd=0.0001,
+                latency_ms=90,
+                http_status=200,
+            )
+        ]
+    )
+
+    result = screen_review_gate(
+        gate_name=gate_name,
+        touched_files=["README.md"],
+        diff_summary="Docs tweak with green tests.",
+        candidate_agents=("code-reviewer", "tech-lead"),
+        tests_green=True,
+        provider=provider,
+        decision_mode="system-one",
+        repo_root=isolated_repo,
+    )
+
+    assert result.action == "narrow"
+    assert result.selected_agents == ["code-reviewer"]
+    assert result.shadow_short_circuit is True
+    assert result.shadow_recommendation == "short-circuit"
+    assert len(provider.requests) == 1
+    assert {q.to_dict()["type"] for q in provider.requests[0].questions} == {
+        "choice",
+        "noul",
+        "score",
+    }
+
+
+@pytest.mark.parametrize("gate_name", ["sprint-review", "test-plan-review"])
+def test_review_gate_short_circuits_when_shadow_disabled_and_tests_green(
+    isolated_repo: Path,
+    gate_name: str,
+) -> None:
+    from context.scripts.decisions.gates.review_gate import screen_review_gate
+
+    custom_models = isolated_repo / "models-noshadow.yaml"
+    custom_models.write_text(
+        f"""tiers:
+  decision:
+    shadow-short-circuit: false
+    gates:
+      {gate_name}:
+        threshold: 0.92
+        allow-zero-reviewer: false
+        narrow-only: false
+        shadow-short-circuit: false
+""",
+        encoding="utf-8",
+    )
+    provider = FakeSafetyProvider(  # io-boundary
+        [
+            DecisionResponse(
+                verdict={
+                    "verdict": "pass",
+                    "confidence": 0.93,
+                    "recommended-agents": ["code-reviewer"],
+                    "rationale": "Green tests and clean diff.",
+                },
+                confidence=0.93,
+                provider="openrouter",
+                model="~typesafe/jev-latest",
+                tokens_in=220,
+                tokens_out=0,
+                spend_usd=0.0001,
+                latency_ms=90,
+                http_status=200,
+            )
+        ]
+    )
+
+    result = screen_review_gate(
+        gate_name=gate_name,
+        touched_files=["README.md"],
+        diff_summary="Docs tweak with green tests.",
+        candidate_agents=("code-reviewer", "tech-lead"),
+        tests_green=True,
+        provider=provider,
+        decision_mode="system-one",
+        models_path=custom_models,
+        repo_root=isolated_repo,
+    )
+
+    assert result.action == "short-circuit"
+    assert result.selected_agents == []
+    assert result.shadow_short_circuit is False
+    assert result.shadow_recommendation == "short-circuit"
+
+
+def test_review_gate_keeps_final_holistic_narrow_only_and_protected_paths_fail_closed(
+    isolated_repo: Path,
+) -> None:
+    from context.scripts.decisions.gates.review_gate import screen_review_gate
+
+    custom_models = isolated_repo / "models-holistic.yaml"
+    custom_models.write_text(
+        """tiers:
+  decision:
+    shadow-short-circuit: false
+    gates:
+      final-holistic-review:
+        threshold: 0.90
+        allow-zero-reviewer: true
+        narrow-only: false
+        shadow-short-circuit: false
+      sprint-review:
+        threshold: 0.92
+        shadow-short-circuit: false
+    protected-paths:
+      - "**/auth/**"
+""",
+        encoding="utf-8",
+    )
+    provider = FakeSafetyProvider(  # io-boundary
+        [
+            DecisionResponse(
+                verdict={
+                    "verdict": "short-circuit",
+                    "confidence": 0.99,
+                    "recommended-agents": ["tech-lead"],
+                    "rationale": "Looks clean.",
+                },
+                confidence=0.99,
+                provider="openrouter",
+                model="~typesafe/jev-latest",
+                tokens_in=150,
+                tokens_out=0,
+                spend_usd=0.0001,
+                latency_ms=60,
+                http_status=200,
+            )
+        ]
+    )
+
+    holistic = screen_review_gate(
+        gate_name="final-holistic-review",
+        touched_files=["README.md"],
+        candidate_agents=("solution-architect", "tech-lead"),
+        tests_green=True,
+        provider=provider,
+        decision_mode="system-one",
+        models_path=custom_models,
+        repo_root=isolated_repo,
+    )
+    protected = screen_review_gate(
+        gate_name="sprint-review",
+        touched_files=["services/auth/login.py"],
+        candidate_agents=("code-reviewer", "security-tester"),
+        tests_green=True,
+        provider=provider,
+        decision_mode="system-one",
+        models_path=custom_models,
+        repo_root=isolated_repo,
+    )
+
+    assert holistic.action == "narrow"
+    assert holistic.selected_agents == ["tech-lead"]
+    assert protected.action == "escalate-ide"
+    assert protected.selected_agents == ["code-reviewer", "security-tester"]
+    assert protected.matched_protected_paths == ["services/auth/login.py"]
+
+
+def test_safety_should_escalate_and_preserve_matched_protected_paths_without_provider_call(
+    isolated_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from context.scripts.decisions.gates import GateCallOutcome
+    from context.scripts.decisions.gates import safety as safety_mod
+
+    # Local pre-truncation guard skips provider and preserves matched paths
+    provider_unused = FakeSafetyProvider([])
+    res = safety_mod.check_safety(
+        command="git status",
+        touched_files=[f"docs/f_{i}.md" for i in range(60)]
+        + ["context/rules/../rules/secrets.md"],
+        provider=provider_unused,
+        decision_mode="system-one",
+        repo_root=isolated_repo,
+    )
+    assert res.action == "escalate-ide"
+    assert res.risk_category == "protected-path"
+    assert "context/rules/../rules/secrets.md" in res.rationale
+    assert provider_unused.requests == []
+
+    # Defensive verdict guard never downgrades matched-protected-paths to advisory-warn
+    monkeypatch.setattr(
+        safety_mod,
+        "invoke_gate_rubric",
+        lambda **_kwargs: GateCallOutcome(
+            mode="system-one",
+            degraded=False,
+            verdict={"matched-protected-paths": ["context/rules/secrets.md"]},
+            confidence=0.0,
+            error_message=None,
+        ),
+    )
+    defensive_res = safety_mod.check_safety(
+        command="git status",
+        touched_files=["README.md"],
+        decision_mode="system-one",
+        repo_root=isolated_repo,
+    )
+    assert defensive_res.action == "escalate-ide"
+    assert defensive_res.risk_category == "protected-path"
+    assert any("context/rules/secrets.md" in f for f in defensive_res.findings)

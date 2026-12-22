@@ -32,6 +32,7 @@ from pathlib import Path
 def main() -> int:
     return 0
 
+
 if __name__ == "__main__":
     sys.exit(main())
 ```
@@ -63,18 +64,28 @@ Verify authored scripts before handoff:
 ---
 
 ## 4. Script Authoring Standards
+
+### Structure and Signatures
 1. **Future annotations**: Always put `from __future__ import annotations` as the first import.
 2. **Type hints**: Add explicit type annotations on all function signatures.
-3. **CLI conventions**: Use `argparse` with standard operational flags (`--dry-run`, `--verbose`, `--quiet`).
-4. **Path resolution**: Use `pathlib.Path` relative to `__file__`. Never use string concatenation or `os.path`.
+3. **Self-documenting names**: Use descriptive variable and function names (`total_cost`, `generate_invoice`) rather than single-letter placeholders (`x`, `z`, `do`).
+4. **CLI conventions**: Use `argparse` with standard operational flags (`--dry-run`, `--verbose`, `--quiet`).
 5. **Deterministic exit**: Return exit code `0` on success and non-zero on failure.
 6. **Execution boundaries**: Protect entry points with `if __name__ == "__main__": sys.exit(main())`.
 7. **No multiline bash strings**: Write Python code to temporary files instead of passing complex scripts via `python -c "..."`.
 
+### Idiomatic Python Patterns
+8. **Comprehensions over accumulator loops**: Prefer list, dict, or set comprehensions (`[process(f) for f in files]`) instead of initialising an empty collection and calling `.append()` inside a `for` loop. Prefer comprehensions over `map(lambda ...)` for readability and static type inference.
+9. **Idiomatic `pathlib` usage**: Resolve paths relative to `__file__` and use `Path` methods instead of `os` or `os.path`:
+   - Directory creation: `output_dir.mkdir(parents=True, exist_ok=True)`
+   - File discovery: `source_dir.glob("*.md")`
+   - Extension swapping: `input_path.with_suffix(".pdf")`
+10. **Safe subprocess wrapping**: When orchestrating CLI tools (such as `pandoc` or `ruff`), pass an explicit argument list to `subprocess.run(..., check=True, capture_output=True, text=True)` rather than `shell=True`.
+11. **Concise, guarded HTTP calls**: Keep API calls direct without over-engineering wrapper classes, but always set an explicit `timeout`, call `response.raise_for_status()`, and read secrets from `os.environ` rather than hardcoding keys.
+
 ---
 
-
-## 5. Validator Error Messages (Best Practice)
+## 5. Validator Error Messages
 
 Validator diagnostics must be actionable for the agent that has to fix a failure:
 - State the violation concisely and cite the file/line.
@@ -122,6 +133,6 @@ uv run pytest --cov
 ---
 
 ## 7. Rationale
-- **Why Fail-Fast on `uv`:** When `uv` fails (due to missing virtualenvs, path mismatches, or sandbox permissions), the failure is an environment defect to diagnose or escalate—never an invitation to bypass `uv`. Silent tool substitution (e.g. falling back to `pip`) masks defects, violates determinism, and produces untracked environment drift.
+- **Why Fail-Fast on `uv`:** When `uv` fails (due to missing virtualenvs, path mismatches, or sandbox permissions), the failure is an environment defect to diagnose or escalate rather than an invitation to bypass `uv`. Silent tool substitution (e.g. falling back to `pip`) masks defects, violates determinism, and produces untracked environment drift.
 - **Why `--project`:** Without `--project` when running from the repo root, `uv` attempts to resolve `pyproject.toml` from the current working directory. If there is no `pyproject.toml`, it fails to resolve dependencies.
 - **Why isolated dev dependencies:** Declaring `pytest`, plugins, and linters under `[dependency-groups] dev` guarantees that `uv sync` populates the local `.venv/` and `uv run pytest` runs deterministically and fully offline without sandbox/network friction.

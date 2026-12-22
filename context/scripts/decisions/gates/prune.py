@@ -119,6 +119,8 @@ def prune_context(
         text_keys=("task-prompt",),
         list_keys=("skills", "rules", "standards"),
     )
+    if rubric.questions:
+        bounded_payload["questions"] = [dict(q) for q in rubric.questions]
 
     outcome = invoke_gate_rubric(
         rubric=rubric,

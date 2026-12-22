@@ -235,11 +235,13 @@ def test_derive_drift_gate_should_co_locate_script_and_kebab_rubric_within_token
     decide_rubric = decide._load_gate_rubric("derive-drift", REPO_ROOT)
     raw_yaml = yaml.safe_load(rubric_path.read_text(encoding="utf-8"))
 
-    # Then schema, kebab-case keys, and <= 1,000 input token ceiling hold
+    # Then schema, kebab-case keys, asymmetric 16,000 input / 250 output ceilings, and typed questions hold
     assert rubric.id == "derive-drift"
     assert rubric.gate == "derive-drift"
-    assert 1 <= rubric.max_input_tokens <= 1000
-    assert rubric.max_output_tokens > 0
+    assert rubric.max_input_tokens == 16000
+    assert 1 <= rubric.max_output_tokens <= 250
+    assert len(rubric.questions) > 0
+    assert all(q["type"] in {"noul", "choice", "score"} for q in rubric.questions)
     assert decide_rubric == rubric
     assert isinstance(raw_yaml, dict)
     _assert_kebab_keys(raw_yaml, rubric_path.name)
@@ -617,10 +619,13 @@ def test_derive_drift_should_enforce_1000_token_sys1_input_ceiling_when_repo_ind
         provider=fake_provider,
     )
 
-    # Then Sys1 request payload stays <= 1,000 tokens and DRIFT-BIG-01 ranks first
+    # Then Sys1 request payload stays <= 16,000 tokens, includes typed questions, and DRIFT-BIG-01 ranks first
     assert len(fake_provider.requests) == 1
-    sent_tokens = _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload))
-    assert sent_tokens <= 1000
+    sent_payload = fake_provider.requests[0].user_payload
+    sent_tokens = _estimate_tokens(json.dumps(sent_payload))
+    assert sent_tokens <= 16000
+    assert "questions" in sent_payload
+    assert all(q["type"] in {"noul", "choice", "score"} for q in sent_payload["questions"])
     assert result.ranked_candidates[0]["id"] == "DRIFT-BIG-01"
     assert result.ranked_candidates[0]["kind"] == "drift"
 

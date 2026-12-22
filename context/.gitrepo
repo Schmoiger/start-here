@@ -6,7 +6,7 @@
 [subrepo]
 	remote = https://github.com/Schmoiger/agents-framework.git
 	branch = main
-	commit = 5e8126ef1056e777bb7ee72b8cc812eacc9deb88
+	commit = 97baf217212d3c762d36ec4f02406e1e08d285b1
 	method = merge
 	cmdver = 0.4.9
-	parent = 966d18c792fb6140f8acf610e7e782e3c7b45b8d
+	parent = a3786bdcad601db92b05953e04472d0e019bd317

@@ -14,6 +14,7 @@ Git commit trailer extractors, PR metrics, and branch hygiene helpers.
 | :--- | :--- |
 | `prepare-commit-msg.py` / `.sh` | Git `prepare-commit-msg` hook — extracts incremental session token usage across Antigravity, Claude Code, Cline, Copilot, and Codex, plus `Sys1` `decision-log.jsonl` rollups (`decisions=`), and injects `tool=`, `model=`, `tokens=`, `decisions=`, and `Co-Authored-By:` trailers. |
 | `pr_metrics.py` | Aggregates committed `Agent-Session:` trailers plus uncommitted / PR-creation runtime token and `Sys1` decision deltas to populate or update `### Models & Tokens` and `### Agents & Tokens`, and surfaces `## Test Results` (with `stderr` warnings for untested changed targets) in a PR description (`gh pr edit`). |
+| `ship.py` | Pure `Sys0` + `Sys1` decision commit/PR runner (zero prose generation) — checks `file_scope.py`, `safety`, `compliance`, and `protected-paths`, then runs commit/push/PR creation and `pr_metrics.py` + `cleanup_tmp.sh`. |
 | `archive_build_artefacts.sh` | Pre-PR helper — moves `HANDOFF.md`, `tasks-{branch-slug}.md`, `*-review.md`, and `subtask-plan.yaml` into `artefacts/build/archive/`, emitting `[WARN]` and exiting `0` if expected artefacts are missing. |
 | `cleanup_tmp.sh` | Post-PR helper — deletes branch-scoped ephemeral scratch files under `.tmp/{branch}/` after `gh pr create` succeeds. |
 
@@ -46,12 +47,14 @@ System-One (`Sys1`) calibrated decision engine, mode resolver, providers, teleme
 
 | Path | Purpose |
 | :--- | :--- |
-| `decide.py` | `Sys1` CLI (`evaluate`, `preflight`, `status`). |
-| `mode.py` | 4-level `decision-mode` precedence resolver (`CLI/env` → branch `tasks`/`HANDOFF` → `.agent-targets` → `off`). |
-| `config.py` / `env_loader.py` | `context/models.yaml` `tiers.decision` LUT loader, `.env` loader, and secret redaction. |
+| `decide.py` | `Sys1` CLI (`evaluate`, `preflight`, `status`, `finalize`). |
+| `run_hook_gates.py` | Push-based staged/PR hook runner (`safety`, `compliance`, and `test-intent` for test diffs) with deterministic `Sys0` path filtering and graceful `advisory-warn` fallback in headless CI without `agy`. |
+| `run_checked.py` | Test/command wrapper that trims noisy failing output and invokes `triage` to break retry loops on repeated identical failures (`same_root_failure: true`). |
+| `mode.py` | 4-level `decision-mode` precedence resolver (`CLI/env` → branch `tasks`/`HANDOFF` → `.agent-targets` → `off`), supporting `<runtime>[:<model>]` syntax. |
+| `config.py` / `env_loader.py` | `context/models.yaml` `tiers.decision` LUT loader, `.env` loader, and secret redaction (including `GEMINI_API_KEY` via `providers.agy.api-key-env`). |
 | `rubric_loader.py` / `telemetry.py` | Rubric schema validation and append-only `artefacts/build/metrics/decision-log.jsonl` writer. |
-| `providers/` | Provider adapters: `base.py`, `openrouter.py`, `typesafe.py`, `local.py`, `noop.py`. |
-| `gates/` | 7 co-located 1:1 gate modules + `*-rubric.yaml` pairs: `prune`, `fitness`, `triage`, `review_gate`, `derive_drift`, `compliance`, and `safety` (including deterministic `Sys0` `--no-verify` / `git commit -n` blocking). |
+| `providers/` | Provider adapters: `base.py`, `openrouter.py` (native Decisions API `POST /api/alpha/decisions` for `jev`/`gemini` with explicit `endpoint-changed` error surfacing; explicit `openrouter:haiku` only for chat completions), `agy.py` (`agy --print`, `delegate-runtime`, or non-blocking headless CI skip), `typesafe.py`, `local.py`, `noop.py`. |
+| `gates/` | 11 co-located 1:1 gate modules + `*-rubric.yaml` pairs: `prune`, `fitness`, `triage`, `review_gate`, `derive_drift`, `compliance`, `safety` (including deterministic `Sys0` `--no-verify` / `git commit -n` blocking), `intent_check`, `test_intent`, `route_tier`, and `surface_classify`. |
 
 ---
 
@@ -83,7 +86,7 @@ System-One (`Sys1`) calibrated decision engine, mode resolver, providers, teleme
 
 **`init_repo.py` CLI and behaviour:**
 
-- **Hierarchical flags**: `-p`/`--project` (`name|n <name>`, `desc|d <desc>`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime` (`all` or comma-separated `gemini,claude,cline,github,openai`), `-u`/`--git-remote <url>`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), `-n`/`--dry-run` (prints planned actions and runs read-only checks without mutating disk), and `-h`/`--help`.
+- **Hierarchical flags**: `-p`/`--project` (`name|n <name>`, `desc|d <desc>`), `-d`/`--decision` (`engine|e <openrouter[:jev|gemini|haiku]|agy[:gemini]|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime` (`all` or comma-separated `gemini,claude,cline,github,openai`), `-u`/`--git-remote <url>`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), `-n`/`--dry-run` (prints planned actions and runs read-only checks without mutating disk), and `-h`/`--help`.
 - **Derived API pre-flight**: Discovers required credentials from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json` (if present). When `system-one` is active, runs `decide.py preflight` and surfaces rich status metadata (such as OpenRouter remaining balance) or verbatim errors as warnings without mutating `.agent-targets`.
 - **Subrepo sync & operational guards**: `-s d`/`-s u` require a clean working tree (`git status --porcelain`), pulling downstream + regenerating adapters (`-s d`) or verifying adapter drift + `context/scripts/tests` before pushing upstream (`-s u`). Interactive runs in an existing repo (`.agent-targets` / `.gitrepo`) prompt for refresh, push, or reconfigure. Fresh-init `artefacts/` skeleton reset is guarded against running on existing repo refreshes, and `install_system_deps.py` plus `.git/hooks/{pre-commit,prepare-commit-msg,commit-msg}` are verified.
 

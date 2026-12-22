@@ -44,6 +44,7 @@ class CanonicalPersona:
     name: str
     description: str
     traits: list[str] = field(default_factory=list)
+    applies_to: list[str] = field(default_factory=lambda: ["*"])
 
 
 @dataclass
@@ -52,6 +53,7 @@ class Phase:
     name: str
     agents: list[str]
     validation: list[str] = field(default_factory=list)
+    persona: str | list[str] | None = None
 
 
 @dataclass

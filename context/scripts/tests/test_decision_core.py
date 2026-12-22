@@ -66,16 +66,16 @@ def test_config_should_define_default_decision_lut_matching_contract_when_import
     # When inspecting top-level settings, providers, gates, and protected paths
     # Then all contracted defaults match context/models.yaml and architecture-harness.md
     assert lut["default-provider"] == "openrouter"
-    assert lut["max-total-tokens"] == 1000
+    assert lut["max-total-tokens"] == 16000
     assert lut["retry-max-attempts"] == 3
-    assert set(lut["providers"].keys()) == {"openrouter", "typesafe", "local", "noop"}
-    assert lut["providers"]["openrouter"]["model-slug"] == "typesafe/jev-router"
+    assert set(lut["providers"].keys()) == {"openrouter", "agy", "typesafe", "local", "noop"}
+    assert lut["providers"]["openrouter"]["model-slug"] == "~typesafe/jev-latest"
     assert lut["providers"]["openrouter"]["base-url"] == "https://openrouter.ai/api/v1"
     assert lut["providers"]["openrouter"]["api-key-env"] == "OPENROUTER_API_KEY"
     assert lut["gates"]["tasks-review"]["threshold"] == 0.90
     assert lut["gates"]["tasks-review"]["allow-zero-reviewer"] is True
-    assert lut["gates"]["test-plan-review"]["threshold"] == 0.85
-    assert lut["gates"]["sprint-review"]["threshold"] == 0.85
+    assert lut["gates"]["test-plan-review"]["threshold"] == 0.92
+    assert lut["gates"]["sprint-review"]["threshold"] == 0.92
     assert lut["gates"]["final-holistic-review"]["threshold"] == 0.90
     assert lut["gates"]["final-holistic-review"]["narrow-only"] is True
     assert "**/migrations/**" in lut["protected-paths"]
@@ -129,9 +129,9 @@ def test_config_should_fall_back_to_default_lut_when_models_yaml_is_missing(
 
     # Then configuration falls back cleanly to DEFAULT_DECISION_LUT
     assert cfg["default-provider"] == "openrouter"
-    assert cfg["max-total-tokens"] == 1000
+    assert cfg["max-total-tokens"] == 16000
     assert cfg["retry-max-attempts"] == 3
-    assert cfg["providers"]["openrouter"]["model-slug"] == "typesafe/jev-router"
+    assert cfg["providers"]["openrouter"]["model-slug"] == "~typesafe/jev-latest"
     assert cfg["gates"]["final-holistic-review"]["narrow-only"] is True
     assert len(cfg["protected-paths"]) >= 7
 
@@ -154,7 +154,7 @@ def test_config_should_fill_missing_subkeys_from_default_lut_when_yaml_is_partia
 
     # Then overridden key is preserved and omitted subkeys fall back to DEFAULT_DECISION_LUT
     assert cfg["default-provider"] == "typesafe"
-    assert cfg["max-total-tokens"] == 1000
+    assert cfg["max-total-tokens"] == 16000
     assert cfg["retry-max-attempts"] == 3
     assert "openrouter" in cfg["providers"]
     assert "tasks-review" in cfg["gates"]
@@ -172,7 +172,7 @@ def test_config_should_resolve_provider_and_gate_configs_when_canonical_models_l
     final_gate = get_gate_config("final-holistic-review", models_path=canonical_models)
 
     # Then resolved dictionaries reflect canonical LUT metadata
-    assert openrouter["model-slug"] == "typesafe/jev-router"
+    assert openrouter["model-slug"] == "~typesafe/jev-latest"
     assert openrouter["preflight-endpoint"] == "https://openrouter.ai/api/v1/auth/key"
     assert local["base-url"] == "http://127.0.0.1:11434/v1"
     assert local["model-slug"] == "so1"
@@ -558,7 +558,6 @@ def test_rubric_loader_should_reject_payload_when_confidence_invalid(
     [
         {"verdict": "auto-approve"},  # invalid enum option
         {"recommended-agents": [123]},  # non-str element in list[str]
-        {"rationale": "x" * 241},  # exceeds str(max-chars=240)
         {"verdict": None},  # null required field
     ],
 )
@@ -566,7 +565,7 @@ def test_rubric_loader_should_reject_payload_when_field_constraints_violated(
     tmp_path: Path,
     mutated_fields: dict[str, Any],
 ) -> None:
-    # Given a valid rubric and a payload violating enum, list[str], or max-chars constraints
+    # Given a valid rubric and a payload violating enum, list[str], or null constraints
     rubric = load_rubric(_write_valid_rubric(tmp_path / "review-gate-rubric.yaml"))
     payload: dict[str, Any] = {
         "verdict": "narrow",
@@ -583,6 +582,26 @@ def test_rubric_loader_should_reject_payload_when_field_constraints_violated(
 
     assert exc_info.value.fault_code == "invalid-schema"
     assert exc_info.value.transient is False
+
+
+def test_rubric_loader_should_clamp_rationale_when_exceeding_max_chars(
+    tmp_path: Path,
+) -> None:
+    # Given a valid rubric and a rationale exceeding str(max-chars=240) (D4 clamps instead of raising)
+    rubric = load_rubric(_write_valid_rubric(tmp_path / "review-gate-rubric.yaml"))
+    payload: dict[str, Any] = {
+        "verdict": "narrow",
+        "confidence": 0.90,
+        "recommended-agents": ["@security-tester"],
+        "rationale": "x" * 241,
+    }
+
+    # When validating the output
+    validated = validate_rubric_output(rubric, payload)
+
+    # Then rationale is clamped to 240 characters ending with ellipsis
+    assert len(validated["rationale"]) == 240
+    assert validated["rationale"].endswith("...")
 
 
 def test_rubric_loader_should_reject_output_when_required_field_missing(

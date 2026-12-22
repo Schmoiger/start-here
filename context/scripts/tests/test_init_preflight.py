@@ -362,7 +362,7 @@ def test_init_should_persist_kebab_case_agent_targets_and_display_balance_when_s
     assert result.returncode == 0, result.stderr
     targets = _parse_agent_targets(workspace / ".agent-targets")
     assert targets.get("runtimes") == "cline"
-    assert targets.get("decision-engine") == "openrouter"
+    assert targets.get("decision-engine") == "openrouter:jev"
     assert targets.get("decision-mode") == "system-one"
 
     invocations = json.loads(
@@ -446,7 +446,7 @@ def test_init_preflight_should_surface_missing_key_warning_without_overwriting_t
     assert "keeping .agent-targets unchanged" in combined
     targets = _parse_agent_targets(workspace / ".agent-targets")
     assert targets.get("runtimes") == "cline"
-    assert targets.get("decision-engine") == "openrouter"
+    assert targets.get("decision-engine") == "openrouter:jev"
     assert targets.get("decision-mode") == "system-one"
 
 
@@ -489,7 +489,7 @@ def test_init_preflight_should_surface_verbatim_http_402_error_without_overwriti
     assert error_message in combined
     assert "keeping .agent-targets unchanged" in combined
     targets = _parse_agent_targets(workspace / ".agent-targets")
-    assert targets.get("decision-engine") == "openrouter"
+    assert targets.get("decision-engine") == "openrouter:jev"
     assert targets.get("decision-mode") == "system-one"
 
 

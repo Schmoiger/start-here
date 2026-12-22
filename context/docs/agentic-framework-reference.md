@@ -1,8 +1,8 @@
 # Hive Mind: Framework Reference
 
 **Document Status**: Draft  
-**Version**: 0.9.0  
-**Last Updated**: 6 December 2026  
+**Version**: 0.10.0  
+**Last Updated**: 22 December 2026  
 **Word Count**: ~13,700 words  
 **Reading Time**: ~57 minutes
 
@@ -157,7 +157,7 @@ Repository-level onboarding and setup document. It complements `context/README.m
 
 ### `.agent-targets`
 
-Project-owned runtime and decision-engine defaults written by `context/scripts/setup/init_repo.py` (invoked via `init.sh`). Supports `kebab-case` `key=value` entries (`runtimes=cline`, `decision-engine=openrouter`, `decision-mode=system-one`) whilst preserving backwards compatibility with legacy bare runtime lines (which default to `decision-mode=off`). `generate_adapters.py` reads `runtimes=` and bare runtime lines; `context/scripts/decisions/mode.py` reads `decision-engine=` and `decision-mode=`.
+Project-owned runtime and decision-engine defaults written by `context/scripts/setup/init_repo.py` (invoked via `init.sh`). Supports `kebab-case` `key=value` entries (`runtimes=cline`, `decision-engine=openrouter:jev`, `decision-mode=system-one`) whilst preserving backwards compatibility with legacy bare runtime lines (which default to `decision-mode=off`) and bare `openrouter` (`openrouter:jev`) or `agy` (`agy:gemini`). `generate_adapters.py` reads `runtimes=` and bare runtime lines; `context/scripts/decisions/mode.py` reads `decision-engine=` and `decision-mode=`.
 
 ### `init.sh` and `context/scripts/setup/init_repo.py`
 
@@ -525,17 +525,56 @@ The framework defines fifteen agents, organised by kind of judgement.
 
 ### Writing Personas
 
-Personas are stored in `context/persona/` and provide voice guidance for human-facing content. They are used by the `documentation` agent when writing blogs, technical papers, user guides, and marketing materials. They are explicitly *not* used for technical handoffs, API documentation, architecture documents, or internal artefacts.
+Personas are stored in `context/persona/` and are **orthogonal to agents**: they carry voice, perspective, and heuristics only, never competing with an agent's role, `rules`, `standards`, or output templates.
+
+Each persona uses YAML frontmatter (`name`, `description`, `traits`, and optional `applies_to` listing allowed agent names; omitted or `[*]` means universal). Workflows opt in per phase using the optional `persona:` field (`omitted`/`none`, pinned `<name>`, `auto`, or a candidate list — see `context/templates/workflow-template.yaml`). The orchestrator alone resolves which persona applies, with explicit human choice taking precedence.
 
 For the phased pipeline (research through publish) used for blogs, papers, and similar content, see [Content (`content.yaml`)](#content-contentyaml) under Workflows.
 
 #### When to Use a Persona
 
-Use a persona for: blog posts, articles, thought leadership, technical papers, user-facing guides for non-technical audiences, marketing materials, conference talks.
-
-Do not use a persona for: technical handoffs (README, HANDOFF.md, build notes), API documentation, code references, architecture documents, design specifications, internal artefacts (requirements, tasks, review reports), code comments, error messages.
+- **Content workflows**: `author`, `technical-writer`, `opinionated-blogger`, `editor`, and `expert-reviewer` (`applies_to: [documentation]`).
+- **Engineering & review workflows**: `ponytail` (`applies_to: [python-coder, typescript-coder, code-reviewer, tech-lead, solution-architect, devops]`) — lazy senior developer heuristics focused on the smallest complete change.
+- **Testing workflows**: `lean-tester` (`applies_to: [functional-tester, ui-tester]`) — necessary, sufficient, and efficient intent-first test heuristics.
+- **Security, scoping, UX, and principles review**: `paranoid` (`security-tester`, `code-reviewer`, `tech-lead`, `devops`), `socratic-scoper` (`product-owner`, `solution-architect`), `states-first-ux` (`ui-designer`, `typescript-coder`, `ui-tester`), and `reality-checker` (`principles-reviewer`, `harness-analyst`, `tech-lead`).
 
 #### Available Personas
+
+##### Paranoid
+
+File: `context/persona/paranoid.md`
+`applies_to`: `[security-tester, code-reviewer, tech-lead, devops]`
+Key traits: skeptical, adversarial, evidence-first, thorough, direct. Assumes hidden flaws, silent failures, and auth gaps until traced in code or logs.
+
+##### Socratic Scoper
+
+File: `context/persona/socratic-scoper.md`
+`applies_to`: `[product-owner, solution-architect]`
+Key traits: inquisitive, disciplined, concise, pragmatic, user-focused. Separates problem from solution, forces explicit out-of-scope boundaries, and surfaces hidden failure states.
+
+##### States-First UX
+
+File: `context/persona/states-first-ux.md`
+`applies_to`: `[ui-designer, typescript-coder, ui-tester]`
+Key traits: accessible, pragmatic, empathetic, thorough, clear. Designs loading, empty, error, and populated states plus keyboard/ARIA flows before polish.
+
+##### Reality Checker
+
+File: `context/persona/reality-checker.md`
+`applies_to`: `[principles-reviewer, harness-analyst, tech-lead]`
+Key traits: candid, skeptical, analytical, lean, objective. Challenges optimistic claims, exposes ceremony over substance, and demands concrete trade-offs.
+
+##### Lean Tester
+
+File: `context/persona/lean-tester.md`
+`applies_to`: `[functional-tester, ui-tester]`
+Key traits: intent-first, minimal, fast, skeptical, pragmatic. Writes the smallest fast suite that proves intent and meets coverage gates; flags slow or implementation-coupled tests without rewriting out-of-scope suites.
+
+##### Ponytail
+
+File: `context/persona/ponytail.md`
+`applies_to`: `[python-coder, typescript-coder, code-reviewer, tech-lead, solution-architect, devops]`
+Key traits: minimalist, pragmatic, direct, skeptical, disciplined. Solves the whole problem with the least new code; never cuts trust-boundary validation, data-loss error handling, security, accessibility, or requested features. Testing/coverage stays owned by `testing.md` and `functional-tester`.
 
 ##### Author
 
@@ -1077,22 +1116,25 @@ The harness partitions runtime execution across three layers:
 | System | Mechanism | Role | Token Budget |
 | :--- | :--- | :--- | :--- |
 | **System-Zero (`Sys0`)** | Deterministic Python validators (`context/scripts/validators/`) and `protected-paths` globs in `context/models.yaml` | **Asserts invariants and tests those assertions.** Enforces structural rules and mandatory escalation boundaries in code. | `0` tokens |
-| **System-One (`Sys1`)** | Calibrated structured decision CLI (`context/scripts/decisions/decide.py`) and 1:1 `<gate>.py` + `<gate>-rubric.yaml` pairs | **Prunes the context space.** Executes bounded semantic classification, context filtering, and review gating before generative work begins. | `<= 1,000` tokens |
+| **System-One (`Sys1`)** | Calibrated structured decision CLI (`context/scripts/decisions/decide.py`), push-based hooks (`run_hook_gates.py`, `run_checked.py`), and 11 `<gate>.py` + `<gate>-rubric.yaml` pairs | **Prunes the context space.** Executes bounded semantic classification, model-tier routing, intent/test verification, context filtering, and review gating before generative work begins. | `2,000`–`16,000` in / `<= 250` out (`$0` out on Decisions API) |
 | **System-Two (`Sys2`)** | Frontier and workhorse IDE/CLI LLMs (`small`, `medium`, `large`, `thinking` tiers) | **Performs generative problem-solving.** Authors code, tests, architecture, and all escalated or fail-open reviews over pruned context. | `80k` to `1M` tokens |
 
 #### CLI Contract and Providers (`decide.py`)
 
 `uv run python context/scripts/decisions/decide.py <subcommand> [options]` loads missing repo-root `.env` keys via `env_loader.py` (with secret redaction on logs and tracebacks), writes one JSON object to `stdout`, and prints redacted diagnostics to `stderr`:
 
-- **`evaluate`**: Runs `--gate {prune,fitness,triage,review-gate,derive-drift,compliance,safety}` (with optional `--build-gate`, `--input`, `--decision-mode`, `--provider`, `--task-id`, `--workflow`, `--branch`), exiting `0` with a verdict or `escalate-ide` (`2` on invalid CLI arguments or missing input).
+- **`evaluate`**: Runs `--gate {prune,fitness,triage,review-gate,derive-drift,compliance,safety,intent-check,test-intent,route-tier,surface-classify}` (with optional `--build-gate`, `--input`, `--decision-mode`, `--provider`, `--task-id`, `--workflow`, `--branch`), exiting `0` with a verdict, `delegate-runtime`, or `escalate-ide` (`2` on invalid CLI arguments or missing input).
+- **`finalize`**: Completes a `delegate-runtime` call for `agy:gemini` after the orchestrator invokes `invoke_subagent(Model="flash_lite")`.
 - **`preflight`**: Validates `.env` credentials, endpoint reachability, and live account credits (`GET https://openrouter.ai/api/v1/auth/key` for OpenRouter, returning rich status metadata such as remaining balance, usage, and limit), exiting `0` when ready or `1` on missing key, unreachable endpoint, or `HTTP 402`.
 - **`status`**: Prints resolved `decision-mode`, precedence source, active `decision-engine`, and model slug.
 
-The `evaluate` JSON output carries `action` (`short-circuit`, `narrow`, `pass`, `block`, `escalate-ide`, `advisory-warn`), `decision-mode`, `provider`, `model`, `confidence`, `threshold`, `degraded`, `http-status`, `error-message`, `reason`, `payload`, `tokens-in`, `tokens-out`, `spend-usd`, and `latency-ms`. Provider routing uses an abstract `DecisionProvider` interface (`providers/base.py`) with four concrete adapters backed by official SDKs: `openrouter` (TypeSafe Jev via OpenRouter), `typesafe` (direct TypeSafe API), `local` (OpenAI-compatible localhost such as `so1`), and `noop` (zero-I/O passthrough). Model slugs, endpoints, confidence thresholds, and `Sys0` `protected-paths` resolve from `tiers.decision` in `context/models.yaml`, with `DEFAULT_DECISION_LUT` at the top of `config.py` as deterministic fallback.
+The `evaluate` JSON output carries `action` (`short-circuit`, `narrow`, `pass`, `block`, `delegate-runtime`, `escalate-ide`, `advisory-warn`), `decision-mode`, `provider`, `model`, `confidence`, `threshold`, `degraded`, `http-status`, `error-message`, `reason`, `payload`, `tokens-in`, `tokens-out`, `spend-usd`, and `latency-ms`. Provider routing uses `<runtime>[:<model>]` syntax over an abstract `DecisionProvider` interface (`providers/base.py`) with five concrete adapters: `openrouter` (native Decisions API `POST /api/alpha/decisions` for `openrouter:jev` → `~typesafe/jev-latest` and `openrouter:gemini` → `~google/gemini-decision-latest`; explicit `openrouter:haiku` → `anthropic/claude-haiku-5.5` only for chat completions), `agy` (`agy --print`, in-session `delegate-runtime`, or non-blocking headless CI skip with `fault-code: "headless-runtime-unavailable"`), `typesafe` (direct TypeSafe API), `local` (OpenAI-compatible localhost such as `so1`), and `noop` (zero-I/O passthrough). Model slugs, endpoints, asymmetric token budgets, confidence thresholds, and `Sys0` `protected-paths` resolve from `tiers.decision` in `context/models.yaml`, with `DEFAULT_DECISION_LUT` at the top of `config.py` as deterministic fallback.
 
 #### Co-Located Gates and Calibrated Thresholds
 
-Each gate pairs `<gate>.py` and `<gate>-rubric.yaml` 1:1 under `context/scripts/decisions/gates/`, validated by `rubric_loader.py`. All seven gates are implemented on disk: `prune` (capping injected context below `2,500` tokens while keeping paired reviewer citations aligned), `fitness` (screening `small-task.yaml` `H1`–`H8` with deterministic `RED` overrides), `triage` (condensing repeated failure traces off-context below `300` tokens), `review-gate` (calibrated `build.yaml` review pre-screening), `derive-drift` (drift-first ranking and confidence bands for `derive-spec.yaml`), `compliance` (semantic artefact and commit quality checks), and `safety` (destructive shell, PII/secret, and file-scope screening). Review gate thresholds live in `tiers.decision.gates` inside `context/models.yaml`: `tasks-review` (`0.90`, zero-reviewer short-circuit allowed), `test-plan-review` (`0.85`, `narrow-only: true`), `sprint-review` (`0.85`, `narrow-only: true`), and `final-holistic-review` (`0.90`, `narrow-only: true`, retaining at least one `Sys2` specialist). Any touched file matching `tiers.decision.protected-paths` (migrations, `*schema*.sql`, `auth`, `security`, `openapi.yaml`, `context/rules/secrets.md`, `context/scripts/validators/**`) triggers a `Sys0` override that escalates unconditionally to the full `Sys2` panel.
+Each gate pairs `<gate>.py` and `<gate>-rubric.yaml` 1:1 under `context/scripts/decisions/gates/`, validated by `rubric_loader.py`. All 11 gates are implemented on disk: `prune` (`8000` in, capping injected context below `2,500` tokens), `fitness` (`2000` in, screening `small-task.yaml` `H1`–`H8` with deterministic `RED` overrides), `triage` (`8000` in, condensing repeated failure traces off-context below `300` tokens), `review-gate` (`16000` in, calibrated `build.yaml` review pre-screening), `derive-drift` (`16000` in, drift-first ranking and confidence bands for `derive-spec.yaml`), `compliance` (`12000` in, semantic artefact and commit quality checks), `safety` (`12000` in, destructive shell, PII/secret including `GEMINI_API_KEY`, and file-scope screening), `intent-check` (`16000` in, EARS/acceptance-criteria vs diff and `scope-creep`), `test-intent` (`12000` in, mock-tautology and slow-pattern checks on test diffs), `route-tier` (`2000` in, dynamic `small`/`medium`/`large`/`max` routing), and `surface-classify` (`2000` in, 7-`noul` batch to skip inapplicable phases/agents). All rubrics cap generative output at `max-output-tokens: 250` (`$0` output on native Decisions API). Review gate thresholds live in `tiers.decision.gates` inside `context/models.yaml`: `tasks-review` (`0.90`, zero-reviewer short-circuit allowed), `test-plan-review` (`0.92`, `shadow-short-circuit: true`), `sprint-review` (`0.92`, `shadow-short-circuit: true`), and `final-holistic-review` (`0.90`, `narrow-only: true`, retaining at least one `Sys2` specialist). Any touched file matching `tiers.decision.protected-paths` (migrations, `*schema*.sql`, `auth`, `security`, `openapi.yaml`, `context/rules/secrets.md`, `context/scripts/validators/**`) triggers a `Sys0` override that escalates unconditionally to the full `Sys2` panel.
+
+Push-based scripts complement `decide.py`: `run_hook_gates.py` runs `safety`, `compliance`, and `test-intent` on staged/PR diffs (`.github/workflows/pr-sys1-checks.yml`); `run_checked.py` trims noisy failing output and triggers `triage` after repeated identical failures; `git/ship.py` runs `Sys0` + `Sys1` commit/PR checks without generating prose.
 
 ```mermaid
 ---
@@ -1125,7 +1167,7 @@ flowchart TD
 `decide.py` is stateless across turns and maintains zero hidden `.git/` circuit-breaker files:
 
 - **Transient faults (`HTTP 429`, `HTTP 5xx`, timeout, connection error)**: Bounded exponential backoff up to `retry-max-attempts: 3` (`0.5s` base, `1.5s`, capped at `10.0s`) before failing over to `Sys2` (`action: "escalate-ide"`, `degraded: true`).
-- **Hard failures (`HTTP 401`, `HTTP 402` exhausted credits, invalid schema, configuration error)**: Zero retries. `decide.py` prints the redacted verbatim provider error to `stderr` and JSON `error-message`, appends a `degraded` record (`http-status`, `fault-code`, `error`) to `artefacts/build/metrics/decision-log.jsonl`, and exits `0` with `action: "escalate-ide"`.
+- **Hard failures and no silent fallback (`HTTP 401`, `HTTP 402`, `404`/`410`, invalid schema, configuration error)**: Zero retries. Decisions API `HTTP 404`/`410` or unexpected response schemas fail loudly with `fault-code: "endpoint-changed"` and an actionable `error-message` naming `decisions-endpoint` (**no** silent fallback to `/api/v1/chat/completions`). In headless CI without `agy`, `agy:gemini` exits `0` with one non-blocking `advisory-warn` (`fault-code: "headless-runtime-unavailable"`, zero retries, never billing `OPENROUTER_API_KEY`). Free-text fields (`rationale`, `remediation`) are clamped server-side instead of raising `invalid-schema`. `decide.py` prints the redacted verbatim provider error to `stderr` and JSON `error-message`, appends a `degraded` record (`http-status`, `fault-code`, `error`) to `artefacts/build/metrics/decision-log.jsonl`, and exits `0` with `action: "escalate-ide"`.
 - **`HANDOFF.md` and human escalation**: `@orchestrator` records `**Decision-Mode**: degraded (...)` and `**Decision-Mode Status & Rationale**` in `artefacts/build/HANDOFF.md` with the verbatim `error-message` and `Sys2` fallback confirmation. Consecutive-turn failures halt autonomous retries, write an entry to `artefacts/build/interruptions/{task-id}.jsonl`, and escalate to the human operator.
 
 ### Decision-Mode Precedence and DoD Governance
@@ -1280,6 +1322,10 @@ Edge behaviour
 - If both `Sys2` deltas are zero, the hook does not touch `tokens=` or its token watermark; `decisions=` still updates independently whenever `decision-log.jsonl` has new `Sys1` records.
 - Watermarks live outside committed history (`.git/.decisions-watermark.json` and session-local `.tokens-watermark` files); deleting or losing them makes the next run attribute a larger delta from the beginning of the underlying log.
 
+### PR telemetry (`pr_metrics.py`)
+
+Because `gh pr create` does not invoke local git hooks, `context/scripts/git/pr_metrics.py --pr <number>` rolls up committed `Agent-Session:` trailers plus any uncommitted runtime token delta and verified test evidence into the PR description (see `context/rules/workspace-conventions.md` §2). Follow it with `bash context/scripts/git/cleanup_tmp.sh`.
+
 ### Tests
 
 The scripts directory includes its own test suite in `context/scripts/tests/`. Tests cover validators, generators, and agent definition validation using positive and negative fixture files in `tests/fixtures/`.
@@ -1312,7 +1358,7 @@ To prevent the generated projections from drifting out of sync with the canonica
 
 Agent definitions do not hardcode vendor model names (e.g., `claude-3-opus-20240229`). Instead, `Sys2` agents declare abstract capability tiers (`small`, `medium`, `large`, `thinking`), and `Sys1` decision gates resolve from the `decision` tier (`tiers.decision`).
 
-The `context/models.yaml` file maps these abstract tiers to concrete vendor models per runtime adapter (`generate_adapters.py`), and stores `Sys1` provider definitions (`openrouter`, `typesafe`, `local`, `noop`), calibrated gate thresholds (`tiers.decision.gates`), and `Sys0` `protected-paths` globs (`decide.py`, `config.py`).
+The `context/models.yaml` file maps these abstract tiers to concrete vendor models per runtime adapter (`generate_adapters.py`), and stores `Sys1` `<runtime>[:<model>]` provider definitions (`openrouter:jev`, `openrouter:gemini`, `openrouter:haiku`, `agy:gemini`, `typesafe`, `local`, `noop`), OpenRouter Decisions API endpoint config, asymmetric token budgets, calibrated gate thresholds (`tiers.decision.gates`), and `Sys0` `protected-paths` globs (`decide.py`, `config.py`).
 
 ### Manual Integration (Other Runtimes)
 
@@ -1536,5 +1582,6 @@ Every workflow YAML includes a `state_recovery` section listing the files an orc
 | 0.7.0   | 2026-12-02 | @documentation | Document `Sys0` / `Sys1` / `Sys2` execution split, `context/scripts/decisions/` CLI and 7 co-located gates, `.agent-targets` and `init.sh` pre-flight updates, 4-level `decision-mode` precedence, bounded backoff and `HANDOFF.md` escalation, workflow DoD governance, `secrets.py` `.env` reconciliation, `decision-log.jsonl` / `.decisions-watermark.json` / `decisions=` commit telemetry, and `tiers.decision` calibrated thresholds and `Sys0` `protected-paths`. |
 | 0.8.0   | 2026-12-04 | AS        | Align Companion title and `alwaysApply: true` rule overhead (~2,600 tokens) with `agentic-framework.md` v0.8.0; document separated LLM-judge verification for skills; add `derive-spec.yaml` to Workflows and TOC; add 6 missing templates (21 total), `subrepo_freshness.py` validator, and remove stale `generate_agents_md.py` reference. |
 | 0.9.0   | 2026-12-06 | @documentation | Document thin `init.sh` shim delegating to `context/scripts/setup/init_repo.py`, hierarchical CLI flags (`-p`, `-d`, `-s [p|d|u]`, `-y`, `-n`), `-s d`/`-s u` subrepo sync workflows, existing-repo mode, and derived API pre-flight with rich status output. |
+| 0.10.0  | 2026-12-22 | @harness-analyst | Update `Sys1` to v2: `<runtime>[:<model>]` selection (`openrouter:jev`, `openrouter:gemini`, explicit `openrouter:haiku`, `agy:gemini`), OpenRouter native Decisions API (`POST /api/alpha/decisions`) with explicit `endpoint-changed` error surfacing (no silent fallback), asymmetric token budgets (`2K`–`16K` in / `<= 250` out), 11 gates (adding `intent-check`, `test-intent`, `route-tier`, `surface-classify`), `review-gate` `0.92` + `shadow-short-circuit: true`, and push-based scripts (`run_hook_gates.py`, `run_checked.py`, `git/ship.py`, `providers/agy.py`). |
 
 <!-- typst-skip-end -->

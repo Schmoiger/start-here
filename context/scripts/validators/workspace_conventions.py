@@ -96,14 +96,14 @@ def validate_output_paths(paths: list[str | Path]) -> list[str]:
     return all_errors
 
 
-# --- Section 2: Git Commits ---
+# --- Section 2: Git Commits & Pull Requests ---
 
 VALID_COMMIT_TYPES = r"(feat|fix|test|refactor|docs|chore|perf)"
 COMMIT_SUBJECT_PATTERN = re.compile(rf"^{VALID_COMMIT_TYPES}\([a-z][a-z0-9-]*\): .{{1,}}$")
 COAUTHOR_PATTERN = re.compile(r"^Co-Authored-By: .+ <.+@.+\..+>$")
 # Canonical pointer shown to humans/agents when a commit message is rejected
 # (the rule that governs each failure).
-RULES_REF = "See context/rules/workspace-conventions.md §2 (Git Commits)"
+RULES_REF = "See context/rules/workspace-conventions.md §2 (Git Commits & Pull Requests)"
 
 # Tokens= comes from prepare-commit-msg.format_tokens(): no suffix (<1000),
 # 'K' (>=1000), or 'M' (>=1_000_000). Lowercase variants are tolerated too.

@@ -1,16 +1,35 @@
 id: "review-gate"
-version: "1.0.0"
+version: "2.0.0"
 gate: "review-gate"
-max-input-tokens: 700
-max-output-tokens: 1000
+max-input-tokens: 16000
+max-output-tokens: 250
 system-prompt: |
   You are a calibrated software engineering classifier for Sys2 review gate screening.
   Evaluate diff risk, scope, and architectural surface across tasks-review, test-plan-review,
   sprint-review, and final-holistic-review. Never waive protected-paths or low confidence.
   Select pertinent specialist agents from candidate-agents when narrowing, or escalate when unsure.
-  Return JSON only matching the schema.
+  Answer only the typed Decisions API questions with zero prose generation.
+questions:
+  - id: "verdict"
+    type: "choice"
+    prompt: "Select the calibrated review gate verdict for the submitted change."
+    options: ["pass", "narrow", "escalate", "short-circuit"]
+  - id: "protected-surface-clean"
+    type: "noul"
+    prompt: "Is the change free of sensitive, architectural, or protected-path risk requiring escalation?"
+  - id: "diff-risk"
+    type: "score"
+    prompt: "Rate the overall change risk across scope, invariants, and test evidence."
+    min: 0
+    max: 4
+    legend:
+      "0": "trivial"
+      "1": "low"
+      "2": "moderate"
+      "3": "high"
+      "4": "critical"
 required-output-fields:
-  verdict: ["pass", "narrow", "escalate"]
+  verdict: ["pass", "narrow", "escalate", "short-circuit"]
   confidence: "float(0.0..1.0)"
   recommended-agents: "list[str]"
   rationale: "str(max-chars=240)"

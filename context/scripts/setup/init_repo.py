@@ -26,7 +26,23 @@ import yaml
 YOLO_DEFAULT_RUNTIMES: tuple[str, ...] = ("cline", "gemini")
 YOLO_DEFAULT_SUBREPOS: tuple[str, ...] = ("context", "typst")
 ALL_RUNTIMES: tuple[str, ...] = ("gemini", "claude", "cline", "github", "openai")
-VALID_DECISION_ENGINES: tuple[str, ...] = ("openrouter", "typesafe", "local", "off")
+DECISION_ENGINE_DEFAULT_MODELS: dict[str, str] = {
+    "openrouter": "jev",
+    "agy": "gemini",
+}
+DECISION_ENGINE_MODELS: dict[str, frozenset[str]] = {
+    "openrouter": frozenset({"jev", "gemini", "haiku"}),
+    "agy": frozenset({"gemini"}),
+}
+VALID_DECISION_ENGINES: tuple[str, ...] = (
+    "openrouter:jev",
+    "openrouter:gemini",
+    "openrouter:haiku",
+    "agy:gemini",
+    "typesafe",
+    "local",
+    "off",
+)
 VALID_DECISION_MODES: tuple[str, ...] = ("system-one", "off")
 REQUIRED_HOOKS: tuple[str, ...] = ("pre-commit", "prepare-commit-msg", "commit-msg")
 
@@ -161,6 +177,35 @@ def _subrepo_env() -> dict[str, str]:
     return env
 
 
+def _normalize_decision_engine(raw_runtime: str, raw_model: str | None = None) -> str | None:
+    """Normalize ``<runtime> [model]`` or ``<runtime>:<model>`` to canonical form.
+
+    Returns ``None`` if the runtime or model combination is not supported.
+    """
+    runtime = raw_runtime.strip().lower()
+    model = raw_model.strip().lower() if raw_model is not None else None
+    if not runtime:
+        return None
+
+    if ":" in runtime:
+        if model is not None:
+            return None
+        rt_part, _, model_part = runtime.partition(":")
+        runtime = rt_part.strip()
+        model = model_part.strip() or None
+
+    if runtime in DECISION_ENGINE_MODELS:
+        resolved_model = model if model is not None else DECISION_ENGINE_DEFAULT_MODELS[runtime]
+        if resolved_model not in DECISION_ENGINE_MODELS[runtime]:
+            return None
+        return f"{runtime}:{resolved_model}"
+
+    if model is None and runtime in ("typesafe", "local", "off"):
+        return runtime
+
+    return None
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the hierarchical CLI argument parser for ``init_repo.py``."""
     parser = argparse.ArgumentParser(
@@ -180,10 +225,13 @@ def build_parser() -> argparse.ArgumentParser:
         "-d",
         "--decision",
         action="append",
-        nargs=2,
-        metavar=("KEY", "VALUE"),
+        nargs="+",
+        metavar="ARG",
         default=[],
-        help="Decision config: engine|e <openrouter|typesafe|local|off> or mode|m <system-one|off>.",
+        help=(
+            "Decision config: engine|e <openrouter|agy|typesafe|local|off> [model] "
+            "or mode|m <system-one|off>."
+        ),
     )
     parser.add_argument(
         "-s",
@@ -256,23 +304,36 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
     decision_engine: str | None = None
     decision_mode: str | None = None
-    for raw_key, value in ns.decision:
-        key = raw_key.strip().lower()
-        val = value.strip().lower()
+    for group in ns.decision:
+        if len(group) < 2 or len(group) > 3:
+            parser.error(
+                f"Invalid --decision arguments {' '.join(group)!r}: expected 2 or 3 arguments."
+            )
+        key = group[0].strip().lower()
         if key in ("engine", "e"):
-            if val not in VALID_DECISION_ENGINES:
+            raw_runtime = group[1]
+            raw_model = group[2] if len(group) == 3 else None
+            normalized = _normalize_decision_engine(raw_runtime, raw_model)
+            if normalized is None:
+                provided = " ".join(group[1:])
                 parser.error(
-                    f"Invalid decision engine '{value}'. Expected: {', '.join(VALID_DECISION_ENGINES)}."
+                    f"Invalid decision engine '{provided}'. "
+                    f"Expected: {', '.join(VALID_DECISION_ENGINES)}."
                 )
-            decision_engine = val
+            decision_engine = normalized
         elif key in ("mode", "m"):
+            if len(group) != 2:
+                parser.error(
+                    f"Invalid --decision mode arguments {' '.join(group)!r}: expected 2 arguments."
+                )
+            val = group[1].strip().lower()
             if val not in VALID_DECISION_MODES:
                 parser.error(
-                    f"Invalid decision mode '{value}'. Expected: {', '.join(VALID_DECISION_MODES)}."
+                    f"Invalid decision mode '{group[1]}'. Expected: {', '.join(VALID_DECISION_MODES)}."
                 )
             decision_mode = val
         else:
-            parser.error(f"Invalid --decision key '{raw_key}'. Expected engine|e or mode|m.")
+            parser.error(f"Invalid --decision key '{group[0]}'. Expected engine|e or mode|m.")
 
     subrepo_include: list[str] = []
     subrepo_prune: list[str] = []
@@ -361,10 +422,17 @@ def _read_agent_targets(repo_root: Path) -> tuple[str, str, str]:
 
 def _write_agent_targets(repo_root: Path, runtimes: str, engine: str, mode: str) -> None:
     """Persist target runtimes and decision settings to ``.agent-targets``."""
+    parts = engine.split()
+    normalized = (
+        _normalize_decision_engine(parts[0], parts[1] if len(parts) > 1 else None)
+        if len(parts) in (1, 2)
+        else None
+    )
+    persisted_engine = normalized if normalized is not None else engine.strip().lower()
     content = (
         "# Target AI coding runtimes and decision engine configured by init_repo.py\n"
         f"runtimes={runtimes}\n"
-        f"decision-engine={engine}\n"
+        f"decision-engine={persisted_engine}\n"
         f"decision-mode={mode}\n"
     )
     (repo_root / ".agent-targets").write_text(content, encoding="utf-8")
@@ -527,7 +595,8 @@ def _install_pre_commit_hooks(repo_root: Path) -> None:
 def _subrepo_commit_msg(action: str, name: str) -> str:
     """Return a Conventional Commits message with body for git-subrepo operations."""
     verb = action.capitalize()
-    return f"chore(subrepo): {action} {name}\n\n{verb} upstream {name} subrepo."
+    suffix = " [docs-ok]" if action == "pull" else ""
+    return f"chore(subrepo): {action} {name}\n\n{verb} upstream {name} subrepo.{suffix}"
 
 
 def _sync_subrepo_down(
@@ -693,7 +762,8 @@ def _load_decision_provider_meta(repo_root: Path, engine: str) -> tuple[str, str
     providers = data.get("tiers", {}).get("decision", {}).get("providers", {})
     if not isinstance(providers, dict):
         return "", ""
-    cfg = providers.get(engine, {})
+    runtime_key = engine.split(":", 1)[0].strip().lower()
+    cfg = providers.get(runtime_key, {})
     if not isinstance(cfg, dict):
         return "", ""
     api_key_env = str(cfg.get("api-key-env") or "")
@@ -784,6 +854,7 @@ def _run_derived_preflight(
     if decision_mode != "system-one" or decision_engine in ("", "off", "noop"):
         return
 
+    provider_runtime = decision_engine.split(":", 1)[0].strip().lower()
     _log_info(f"Running decision-engine pre-flight check ({decision_engine})...")
     res = _run(
         [
@@ -793,7 +864,7 @@ def _run_derived_preflight(
             "context/scripts/decisions/decide.py",
             "preflight",
             "--provider",
-            decision_engine,
+            provider_runtime,
         ],
         cwd=repo_root,
         capture=True,
@@ -857,18 +928,40 @@ def _prune_unselected_runtimes(repo_root: Path, active: set[str]) -> None:
                 agents_dir.rmdir()
 
 
+def _resolve_hooks_dir(repo_root: Path) -> tuple[Path, str]:
+    """Resolve the active git hooks directory, honouring core.hooksPath."""
+    try:
+        res = subprocess.run(
+            ["git", "config", "--get", "core.hooksPath"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        res = None
+    if res is not None and res.returncode == 0:
+        configured = res.stdout.strip()
+        if configured:
+            path = Path(configured)
+            if not path.is_absolute():
+                path = repo_root / path
+            return path, configured
+    return repo_root / ".git" / "hooks", ".git/hooks"
+
+
 def _verify_hooks(repo_root: Path) -> None:
     """Verify required git hooks exist and are executable."""
-    hooks_dir = repo_root / ".git" / "hooks"
+    hooks_dir, hooks_label = _resolve_hooks_dir(repo_root)
     if not hooks_dir.is_dir():
-        _log_warn(".git/hooks directory not found; skipping hook verification.")
+        _log_warn(f"{hooks_label} directory not found; skipping hook verification.")
         return
     for hook in REQUIRED_HOOKS:
         hook_path = hooks_dir / hook
         if not hook_path.is_file():
-            _log_warn(f"Git hook missing: .git/hooks/{hook}")
+            _log_warn(f"Git hook missing: {hooks_label}/{hook}")
         elif not os.access(hook_path, os.X_OK):
-            _log_warn(f"Git hook is not executable: .git/hooks/{hook}")
+            _log_warn(f"Git hook is not executable: {hooks_label}/{hook}")
         else:
             _log_success(f"Verified executable git hook: {hook}")
 
@@ -981,7 +1074,7 @@ def _resolve_config(args: argparse.Namespace, repo_root: Path) -> InitConfig:
             decision_mode = "off"
 
         if decision_mode == "system-one" and decision_engine in ("", "off"):
-            decision_engine = "openrouter"
+            decision_engine = "openrouter:jev"
 
         return InitConfig(
             project_name=project_name,
@@ -1010,16 +1103,22 @@ def _resolve_config(args: argparse.Namespace, repo_root: Path) -> InitConfig:
         )
         runtimes = "all" if rt_in.lower() == "all" else ",".join(_resolve_runtime_list(rt_in))
 
-    default_de = existing_de or "openrouter"
-    decision_engine = (
-        args.decision_engine
-        or _prompt(
-            f"  Decision engine (openrouter,typesafe,local,off) [{default_de}]: ",
+    default_de = existing_de or "openrouter:jev"
+    if args.decision_engine:
+        decision_engine = args.decision_engine
+    else:
+        raw_de = _prompt(
+            "  Decision engine "
+            f"(openrouter:jev,openrouter:gemini,openrouter:haiku,agy:gemini,typesafe,local,off) [{default_de}]: ",
             default_de,
-        ).lower()
-    )
-    if decision_engine not in VALID_DECISION_ENGINES:
-        decision_engine = default_de
+        )
+        parts = raw_de.split()
+        normalized_de = (
+            _normalize_decision_engine(parts[0], parts[1] if len(parts) > 1 else None)
+            if len(parts) in (1, 2)
+            else None
+        )
+        decision_engine = normalized_de if normalized_de is not None else default_de
 
     if args.decision_mode:
         decision_mode = args.decision_mode

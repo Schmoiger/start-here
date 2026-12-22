@@ -1,12 +1,35 @@
 id: "fitness"
-version: "1.0.0"
+version: "2.0.0"
 gate: "fitness"
-max-input-tokens: 700
-max-output-tokens: 1000
+max-input-tokens: 2000
+max-output-tokens: 250
 system-prompt: |
-  You are a calibrated software engineering classifier for small-task fitness screening.
-  Evaluate R1-R7 rubric alignment against small-task.yaml and list any lean-away items.
-  Never waive human hitl approval. Return JSON only matching the schema.
+  Calibrated Decisions API classifier for small-task fitness screening.
+  Evaluate R1-R7 rubric alignment against small-task.yaml using typed answers only.
+  Never waive human hitl approval and never generate prose.
+questions:
+  - id: "verdict"
+    type: "choice"
+    prompt: "Overall R1-R7 small-task fitness classification?"
+    options: ["green", "amber", "red"]
+  - id: "recommended-workflow"
+    type: "choice"
+    prompt: "Which workflow best matches this task scope?"
+    options: ["small-task", "build", "bugfix", "derive-spec", "spike"]
+  - id: "needs-human-hitl"
+    type: "noul"
+    prompt: "Does this task require human HITL approval before execution?"
+  - id: "rubric-alignment"
+    type: "score"
+    prompt: "Score R1-R7 small-task rubric alignment from 0 (poor) to 4 (strong)."
+    min: 0
+    max: 4
+    legend:
+      "0": "multiple-red-signals"
+      "1": "poor-alignment"
+      "2": "mixed-amber"
+      "3": "mostly-aligned"
+      "4": "fully-aligned"
 required-output-fields:
   verdict: ["green", "amber", "red"]
   confidence: "float(0.0..1.0)"

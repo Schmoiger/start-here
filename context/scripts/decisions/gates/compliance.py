@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -13,9 +13,72 @@ from context.scripts.decisions.gates import (
     load_gate_rubric,
     truncate_to_token_budget,
 )
-from context.scripts.decisions.providers.base import DecisionProvider
+from context.scripts.decisions.providers.base import (
+    ChoiceQuestion,
+    DecisionProvider,
+    DecisionQuestion,
+    DecisionRequest,
+    DecisionResponse,
+    NoulQuestion,
+    PreflightResult,
+    ScoreQuestion,
+)
 
 _DEFAULT_GATE_THRESHOLD = 0.85
+
+
+def _build_typed_questions(raw_questions: Sequence[dict[str, Any]]) -> tuple[DecisionQuestion, ...]:
+    """Convert rubric question mappings into typed Decisions API question objects."""
+    typed: list[DecisionQuestion] = []
+    for item in raw_questions:
+        q_type = str(item.get("type") or "")
+        q_id = str(item.get("id") or "")
+        prompt = str(item.get("prompt") or "")
+        if q_type == "noul":
+            typed.append(NoulQuestion(id=q_id, prompt=prompt))
+        elif q_type == "choice":
+            options = tuple(str(opt) for opt in item.get("options", ()))
+            typed.append(ChoiceQuestion(id=q_id, prompt=prompt, options=options))
+        elif q_type == "score":
+            min_score = int(item.get("min", item.get("min-score", 0)))
+            max_score = int(item.get("max", item.get("max-score", 4)))
+            raw_legend = item.get("legend")
+            legend = (
+                {str(k): str(v) for k, v in raw_legend.items()}
+                if isinstance(raw_legend, dict)
+                else None
+            )
+            typed.append(
+                ScoreQuestion(
+                    id=q_id,
+                    prompt=prompt,
+                    min_score=min_score,
+                    max_score=max_score,
+                    legend=legend,
+                )
+            )
+    return tuple(typed)
+
+
+class _QuestionsProviderProxy(DecisionProvider):
+    """Forward typed rubric questions to `provider` when `DecisionRequest.questions` is empty."""
+
+    def __init__(
+        self,
+        provider: DecisionProvider,
+        questions: tuple[DecisionQuestion, ...],
+    ) -> None:
+        self._provider = provider
+        self._questions = questions
+        self.name = str(getattr(provider, "name", "openrouter"))
+
+    def invoke(self, request: DecisionRequest) -> DecisionResponse:
+        if not request.questions and self._questions:
+            request = replace(request, questions=self._questions)
+        return self._provider.invoke(request)
+
+    def preflight(self, timeout_seconds: float = 5.0) -> PreflightResult:
+        return self._provider.preflight(timeout_seconds=timeout_seconds)
 
 
 @dataclass(frozen=True)
@@ -64,7 +127,7 @@ def check_compliance(
 
     raw_payload: dict[str, Any] = {
         "artifact-kind": normalized_kind,
-        "content": truncate_to_token_budget(content, 450),
+        "content": truncate_to_token_budget(content, 10000),
         "changed-files": cleaned_files,
     }
     bounded_payload = fit_payload_to_budget(
@@ -74,10 +137,17 @@ def check_compliance(
         list_keys=("changed-files",),
     )
 
+    typed_questions = _build_typed_questions(rubric.questions)
+    active_provider = (
+        _QuestionsProviderProxy(provider, typed_questions)
+        if provider is not None and typed_questions
+        else provider
+    )
+
     outcome = invoke_gate_rubric(
         rubric=rubric,
         user_payload=bounded_payload,
-        provider=provider,
+        provider=active_provider,
         decision_mode=decision_mode,
         task_id=task_id,
         workflow=workflow,

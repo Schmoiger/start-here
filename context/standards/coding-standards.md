@@ -106,7 +106,7 @@ Lean code and token-efficient code are the same thing: eliminate waste so both h
 - **TypeScript**: Enable strict compiler options (`strict`, `noImplicitAny`, `strictNullChecks`) and avoid unchecked `as Type` casts on external data.
 - **Python**: Annotate all function parameters and return types; document public APIs with concise docstrings.
 - **Linting & Formatting**: Auto-fix all linter and formatter issues (Biome for TypeScript, Ruff/Black/isort for Python) before committing.
-- **Commit Protocol**: Follow [workspace-conventions.md §2 Git Commits](../rules/workspace-conventions.md#2-git-commits) and [commit-message-template.md](../templates/commit-message-template.md).
+- **Commit Protocol**: Follow [workspace-conventions.md §2 Git Commits & Pull Requests](../rules/workspace-conventions.md#2-git-commits--pull-requests) and [commit-message-template.md](../templates/commit-message-template.md).
 
 ---
 

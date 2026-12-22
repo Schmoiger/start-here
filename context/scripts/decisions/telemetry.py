@@ -19,6 +19,8 @@ VALID_OUTCOMES: frozenset[str] = frozenset(
         "pass",
         "block",
         "degraded",
+        "delegate-runtime",
+        "advisory-warn",
     }
 )
 
@@ -60,6 +62,7 @@ def append_record(
     http_status: int | None = None,
     fault_code: str | None = None,
     error: str | None = None,
+    request_id: str | None = None,
     secrets: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Validate and append one immutable kebab-case JSONL record to `decision-log.jsonl`."""
@@ -92,6 +95,8 @@ def append_record(
         record["fault-code"] = redact_secrets(fault_code, secret_tuple)
     if error is not None:
         record["error"] = redact_secrets(error, secret_tuple)
+    if request_id is not None:
+        record["request-id"] = redact_secrets(request_id, secret_tuple)
 
     log_path = Path(repo_root) / DECISION_LOG_REL_PATH
     log_path.parent.mkdir(parents=True, exist_ok=True)

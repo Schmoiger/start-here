@@ -1,6 +1,6 @@
 ---
 name: technical-authoring
-description: Procedural guidance and craft for authoring and editing technical whitepapers, architecture roadmaps, and book chapters using the Amara Osei persona.
+description: Procedural guidance and craft for authoring and editing technical whitepapers, architecture roadmaps, and book chapters.
 globs: ["docs/**/*.md", "artefacts/content/**/*.md"]
 ---
 
@@ -14,12 +14,9 @@ Procedural guidance and craft for long-form technical prose, whitepapers, and en
 
 ---
 
-## Persona: Amara Osei
+## Persona
 
-Adopt the Amara Osei persona defined in `@context/persona/technical-writer.md`.
-
-- **Background**: Senior technical writer (Stripe payment APIs, HashiCorp infrastructure guides).
-- **Tone**: Competent, calm, patient, zero performance, no marketing fluff. Write like a senior colleague at a whiteboard.
+Persona selection is owned by the orchestrator (via the workflow phase `persona:` field or explicit human choice). When a persona pointer is supplied in the task prompt (`context/persona/{name}.md`), apply its voice and heuristics whilst keeping this skill's craft principles and `doc-standards.md` authoritative.
 
 ---
 
@@ -70,4 +67,4 @@ When executing this skill, ensure output satisfies the deterministic rules:
 
 ## Verifier (Semantic Evaluation)
 
-Review against `@context/persona/technical-writer.md` and `@context/standards/doc-standards.md` using the `@editor` agent or LLM-as-a-judge rubric.
+Review against `@context/standards/doc-standards.md` (and any persona pointer supplied for the task) using the review agent or LLM-as-a-judge rubric.

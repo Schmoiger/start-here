@@ -1,7 +1,7 @@
 """Unit tests for System-One Phase 1 co-located gates and rubrics (SYS1-012 RED).
 
 Covers:
-1. 1:1 co-location, kebab-case YAML schema, and <= 1,000 input token ceiling.
+1. 1:1 co-location, kebab-case YAML schema, <= 16,000 input token ceiling, and <= 250 output cap.
 2. prune.py + prune-rubric.yaml: context pruning, < 2,500 token overhead,
    and implementer-reviewer rubric parity.
 3. fitness.py + fitness-rubric.yaml: small-task.yaml H1-H8 heuristics and
@@ -209,11 +209,11 @@ def test_p1_rubrics_should_load_with_kebab_case_and_token_ceiling_when_validated
         decide_rubric = decide._load_gate_rubric(gate_name, REPO_ROOT)
         raw_yaml = yaml.safe_load(rubric_path.read_text(encoding="utf-8"))
 
-        # Then schema, kebab-case keys, and <= 1,000 input token ceiling hold
+        # Then schema, kebab-case keys, <= 16,000 input token ceiling, and <= 250 output cap hold
         assert rubric.id == gate_name
         assert rubric.gate == gate_name
-        assert 1 <= rubric.max_input_tokens <= 1000
-        assert rubric.max_output_tokens > 0
+        assert 1 <= rubric.max_input_tokens <= 16000
+        assert 1 <= rubric.max_output_tokens <= 250
         assert decide_rubric == rubric
         assert isinstance(raw_yaml, dict)
         _assert_kebab_keys(raw_yaml, rubric_path.name)
@@ -270,7 +270,7 @@ def test_prune_should_select_relevant_sections_and_keep_overhead_under_2500_toke
     assert 0 < result.overhead_tokens < 2500
     assert result.degraded is False
     assert len(fake_provider.requests) == 1
-    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 1000
+    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 16000
 
 
 def test_prune_should_cap_injected_overhead_below_2500_tokens_when_selected_sections_exceed_budget() -> None:
@@ -474,7 +474,7 @@ def test_fitness_should_return_green_verdict_and_require_human_approval_when_sma
     assert result.human_approved is False
     assert result.degraded is False
     assert len(fake_provider.requests) == 1
-    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 1000
+    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 16000
 
 
 def test_fitness_should_return_amber_verdict_when_h1_or_h7_thresholds_crossed() -> None:
@@ -689,14 +689,20 @@ def test_triage_should_detect_same_root_failure_and_keep_summary_under_300_token
         provider=fake_provider,
     )
 
-    # Then same_root_failure is True, action is resolve_dispatch, summary < 300 tokens, and Sys1 input <= 1000 tokens
+    # Then same_root_failure is True, action is resolve_dispatch, summary < 300 tokens, and Sys1 input <= 16000 tokens
     assert result.same_root_failure is True
     assert result.escalation_action == "resolve_dispatch"
     assert result.summary_tokens < 300
     assert _estimate_tokens(result.summary) < 300
     assert result.degraded is False
     assert len(fake_provider.requests) == 1
-    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 1000
+    assert _estimate_tokens(json.dumps(fake_provider.requests[0].user_payload)) <= 16000
+    assert len(fake_provider.requests[0].questions) == 3
+    assert {q.to_dict()["type"] for q in fake_provider.requests[0].questions} == {
+        "choice",
+        "noul",
+        "score",
+    }
 
 
 def test_triage_should_return_false_same_root_failure_when_consecutive_errors_differ() -> None:

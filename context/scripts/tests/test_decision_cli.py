@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -974,19 +975,21 @@ def test_status_should_print_resolved_mode_source_provider_and_model_json(
     assert out["decision-mode"] == "system-one"
     assert out["source"]
     assert out["decision-engine"] == "openrouter"
-    assert (out.get("model") or out.get("model-slug")) == "typesafe/jev-router"
+    assert (out.get("model") or out.get("model-slug")) == "~typesafe/jev-latest"
 
 
 def test_cli_subprocess_should_emit_valid_json_for_status_and_off_evaluate(
     tmp_repo: Path,
 ) -> None:
-    # Given a clean temporary repo with no .agent-targets (defaulting to decision-mode=off)
+    # Given a clean temporary repo isolated from host HANDOFF.md / env overrides
     payload_path = _write_payload(tmp_repo)
+    clean_env = {**os.environ, "DECISION_MODE": "off"}
 
     # When decide.py status and decide.py evaluate (--decision-mode off) run via subprocess CLI
     status_proc = subprocess.run(
         [sys.executable, str(DECIDE_SCRIPT), "status", "--branch", "main"],
         cwd=tmp_repo,
+        env=clean_env,
         capture_output=True,
         text=True,
         check=False,
@@ -1006,6 +1009,7 @@ def test_cli_subprocess_should_emit_valid_json_for_status_and_off_evaluate(
             "off",
         ],
         cwd=tmp_repo,
+        env=clean_env,
         capture_output=True,
         text=True,
         check=False,

@@ -36,11 +36,24 @@ def _normalize_mode(raw: str | None) -> str | None:
 
 
 def _normalize_provider(raw: str | None) -> str | None:
-    """Normalize a provider token, treating empty values and `'off'` as unset."""
+    """Normalize a bare or `<runtime>:<model>` engine token.
+
+    Treats empty values and `'off'` (including `'off:*'`) as unset while
+    preserving explicit `<runtime>:<model>` specs and bare runtime names.
+    """
     if not raw:
         return None
     cleaned = raw.strip().strip('"').strip("'").strip().lower()
-    return cleaned if cleaned and cleaned != "off" else None
+    if not cleaned:
+        return None
+    if ":" in cleaned:
+        runtime, _, raw_alias = cleaned.partition(":")
+        runtime = runtime.strip()
+        model_alias = raw_alias.strip()
+        if not runtime or runtime == "off":
+            return None
+        return f"{runtime}:{model_alias}" if model_alias else runtime
+    return cleaned if cleaned != "off" else None
 
 
 def _parse_markdown_decision_mode(path: Path) -> str | None:

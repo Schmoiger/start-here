@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
-import fnmatch
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from context.scripts.decisions import decide
 from context.scripts.decisions.config import get_gate_config, load_decision_config
 from context.scripts.decisions.gates import (
+    find_protected_matches,
     fit_payload_to_budget,
     load_gate_rubric,
+    safe_unit_float,
     truncate_to_token_budget,
 )
 from context.scripts.decisions.providers.base import DecisionProvider
 
+logger = logging.getLogger(__name__)
 _DEFAULT_GATE_THRESHOLD = 0.85
+_SHORT_CIRCUIT_MIN_CONFIDENCE = 0.92
+_SHADOW_SHORT_CIRCUIT_GATES = frozenset({"sprint-review", "test-plan-review"})
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,8 @@ class ReviewGateResult:
     rationale: str = ""
     error_message: str | None = None
     recommended_agents: list[str] = field(default_factory=list)
+    shadow_short_circuit: bool = False
+    shadow_recommendation: str | None = None
 
 
 def _dedupe_non_empty(values: Sequence[str]) -> list[str]:
@@ -48,26 +55,6 @@ def _dedupe_non_empty(values: Sequence[str]) -> list[str]:
             seen.add(cleaned)
             ordered.append(cleaned)
     return ordered
-
-
-def _matches_glob(rel_path: str, pattern: str) -> bool:
-    """Return True if `rel_path` matches a `protected-paths` glob pattern."""
-    normalized = rel_path.replace("\\", "/").lstrip("./")
-    posix_path = PurePosixPath(normalized)
-    if hasattr(posix_path, "full_match"):
-        return bool(posix_path.full_match(pattern))
-    return fnmatch.fnmatch(normalized, pattern) or (
-        pattern.startswith("**/") and fnmatch.fnmatch(normalized, pattern[3:])
-    )
-
-
-def _find_protected_matches(touched_files: Sequence[str], patterns: Sequence[str]) -> list[str]:
-    """Return touched file paths matching any `Sys0` protected-path glob."""
-    return [
-        path
-        for path in touched_files
-        if any(_matches_glob(path, pattern) for pattern in patterns)
-    ]
 
 
 def _select_narrow_agents(
@@ -92,6 +79,7 @@ def screen_review_gate(
     touched_files: Sequence[str],
     diff_summary: str = "",
     candidate_agents: Sequence[str] = (),
+    tests_green: bool = True,
     provider: DecisionProvider | None = None,
     decision_mode: str | None = None,
     models_path: Path | None = None,
@@ -107,12 +95,20 @@ def screen_review_gate(
 
     threshold = float(gate_cfg.get("threshold", _DEFAULT_GATE_THRESHOLD))
     allow_zero_reviewer = bool(gate_cfg.get("allow-zero-reviewer", False))
-    narrow_only = bool(gate_cfg.get("narrow-only", False))
+    narrow_only = (
+        bool(gate_cfg.get("narrow-only", False)) or gate_name == "final-holistic-review"
+    )
+    if "shadow-short-circuit" in gate_cfg:
+        shadow_mode = bool(gate_cfg["shadow-short-circuit"])
+    elif "shadow-short-circuit" in cfg:
+        shadow_mode = bool(cfg["shadow-short-circuit"])
+    else:
+        shadow_mode = True
     protected_patterns = tuple(str(p) for p in cfg.get("protected-paths", []))
 
     panel = _dedupe_non_empty(candidate_agents)
     cleaned_files = _dedupe_non_empty(touched_files)
-    matched_protected = _find_protected_matches(cleaned_files, protected_patterns)
+    matched_protected = find_protected_matches({"touched-files": cleaned_files}, protected_patterns)
 
     if matched_protected:
         return ReviewGateResult(
@@ -130,7 +126,8 @@ def screen_review_gate(
         "gate": gate_name,
         "candidate-agents": list(panel),
         "touched-files": list(cleaned_files),
-        "diff-summary": truncate_to_token_budget(diff_summary, 250),
+        "tests-green": bool(tests_green),
+        "diff-summary": truncate_to_token_budget(diff_summary, 12000),
     }
     bounded_payload = fit_payload_to_budget(
         raw_payload,
@@ -178,17 +175,19 @@ def screen_review_gate(
         )
 
     verdict_dict = eval_result.verdict
-    confidence = (
-        float(eval_result.confidence)
-        if eval_result.confidence is not None
-        else float(verdict_dict.get("confidence", 0.0))
-    )
+    confidence = safe_unit_float(eval_result.confidence)
+    if confidence is None:
+        confidence = safe_unit_float(verdict_dict.get("confidence"))
     raw_verdict = str(verdict_dict.get("verdict") or "").strip().lower()
     rationale = str(verdict_dict.get("rationale") or "")
     raw_recommended = verdict_dict.get("recommended-agents", [])
     narrow_agents = _select_narrow_agents(raw_recommended, panel)
 
-    if confidence < threshold or raw_verdict not in {"pass", "narrow", "short-circuit"}:
+    if (
+        confidence is None
+        or confidence < threshold
+        or raw_verdict not in {"pass", "narrow", "short-circuit"}
+    ):
         return ReviewGateResult(
             gate_name=gate_name,
             action="escalate-ide",
@@ -197,11 +196,51 @@ def screen_review_gate(
             threshold=threshold,
             degraded=False,
             confidence=confidence,
-            rationale=rationale or "Confidence below threshold or explicit escalation.",
+            rationale=rationale or "Confidence invalid/below threshold or explicit escalation.",
             recommended_agents=narrow_agents,
         )
 
-    if narrow_only or not allow_zero_reviewer or raw_verdict == "narrow":
+    if (
+        gate_name in _SHADOW_SHORT_CIRCUIT_GATES
+        and not narrow_only
+        and raw_verdict in {"pass", "short-circuit"}
+        and tests_green
+        and confidence >= _SHORT_CIRCUIT_MIN_CONFIDENCE
+    ):
+        if shadow_mode:
+            shadow_note = (
+                f"Shadow short-circuit recommended for {gate_name} at confidence={confidence:.2f}; "
+                "retaining reviewers while shadow-short-circuit is enabled."
+            )
+            logger.info("%s", shadow_note)
+            return ReviewGateResult(
+                gate_name=gate_name,
+                action="narrow",
+                selected_agents=narrow_agents,
+                matched_protected_paths=[],
+                threshold=threshold,
+                degraded=False,
+                confidence=confidence,
+                rationale=f"{rationale} ({shadow_note})" if rationale else shadow_note,
+                recommended_agents=narrow_agents,
+                shadow_short_circuit=True,
+                shadow_recommendation="short-circuit",
+            )
+        return ReviewGateResult(
+            gate_name=gate_name,
+            action="short-circuit",
+            selected_agents=[],
+            matched_protected_paths=[],
+            threshold=threshold,
+            degraded=False,
+            confidence=confidence,
+            rationale=rationale,
+            recommended_agents=[],
+            shadow_short_circuit=False,
+            shadow_recommendation="short-circuit",
+        )
+
+    if narrow_only or not allow_zero_reviewer or raw_verdict == "narrow" or not tests_green:
         return ReviewGateResult(
             gate_name=gate_name,
             action="narrow",

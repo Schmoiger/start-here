@@ -353,7 +353,7 @@ def test_openrouter_provider_should_use_openai_sdk_and_extract_usage_cost_when_v
     init_calls, create_calls = _patch_openai_client(
         monkeypatch, openrouter_mod, response=completion
     )
-    provider = OpenRouterProvider()
+    provider = OpenRouterProvider(model_alias="haiku")
     request = _make_request(max_tokens=180)
 
     # When invoke is called
@@ -415,7 +415,7 @@ def test_openrouter_provider_should_raise_non_transient_fault_when_http_401_or_4
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key-123456")
     sdk_err = _make_openai_status_error(status_code, error_msg)
     _patch_openai_client(monkeypatch, openrouter_mod, error=sdk_err)
-    provider = OpenRouterProvider()
+    provider = OpenRouterProvider(model_alias="haiku")
 
     # When invoke is called
     # Then ProviderFaultError is raised with transient=False, matching status, and verbatim message
@@ -448,7 +448,7 @@ def test_openrouter_provider_should_raise_non_transient_fault_when_response_sche
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key-123456")
     completion = _make_chat_completion(bad_content)
     _patch_openai_client(monkeypatch, openrouter_mod, response=completion)
-    provider = OpenRouterProvider()
+    provider = OpenRouterProvider(model_alias="haiku")
 
     # When invoke is called
     # Then ProviderFaultError(transient=False) is raised
@@ -471,7 +471,7 @@ def test_openrouter_provider_should_raise_transient_fault_when_http_429_or_5xx(
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key-123456")
     sdk_err = _make_openai_status_error(status_code, f"Upstream transient HTTP {status_code}")
     _patch_openai_client(monkeypatch, openrouter_mod, error=sdk_err)
-    provider = OpenRouterProvider()
+    provider = OpenRouterProvider(model_alias="haiku")
 
     # When invoke is called
     # Then ProviderFaultError is raised with transient=True and matching http_status
@@ -494,7 +494,7 @@ def test_openrouter_provider_should_raise_transient_fault_when_request_times_out
     import openai
     req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     _patch_openai_client(monkeypatch, openrouter_mod, error=openai.APITimeoutError(request=req))
-    provider = OpenRouterProvider()
+    provider = OpenRouterProvider(model_alias="haiku")
 
     # When invoke is called
     # Then ProviderFaultError(transient=True) is raised

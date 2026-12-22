@@ -162,6 +162,8 @@ def classify_derive_drift(
         rubric.max_input_tokens,
         list_keys=("candidates",),
     )
+    if rubric.questions:
+        bounded_payload["questions"] = [dict(q) for q in rubric.questions]
 
     outcome = invoke_gate_rubric(
         rubric=rubric,

@@ -130,6 +130,8 @@ def screen_fitness(
         rubric.max_input_tokens,
         text_keys=("task-summary",),
     )
+    if rubric.questions:
+        bounded_payload["questions"] = [dict(q) for q in rubric.questions]
 
     outcome = invoke_gate_rubric(
         rubric=rubric,

@@ -57,7 +57,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
 | **Model profiles (LUT)**   | `models.yaml`          | Maps abstract model parameters to provider specifics |
 | **Procedural skills**      | `skills/*.md`          | JIT workflows; evaluated by LLM-as-a-judge rubrics   |
 | **Output templates**       | `templates/`           | Handoff, review, artefact formats                    |
-| **Writing personas**       | `persona/*.md`         | Voice/style for human-facing content (blogs, papers) |
+| **Personas**               | `persona/*.md`         | Voice, perspective, and heuristics orthogonal to agents (`applies_to`) |
 | **Validators**             | `scripts/validators/`  | Pre-commit hooks, CI/CD, adapter drift               |
 | **Generators**             | `scripts/generators/`  | Unified runtime adapter CLI                          |
 | **Decision gates**         | `scripts/decisions/`   | `Sys1` CLI (`decide.py`), providers, and 1:1 co-located gate/rubric pairs (`gates/`) |
@@ -77,7 +77,7 @@ Hydration index. Read only the section a task needs. This is the single navigati
 
 **Templates**: [agent](templates/agent-template.md) · [logging](templates/logging-template.md) · [task](templates/task-prompt-template.md) · [handoff](templates/handoff-template.md) · [review](templates/review-template.md) · [pr](templates/pr-description-template.md)
 
-**Personas**: [author](persona/author.md) · [technical-writer](persona/technical-writer.md) · [opinionated-blogger](persona/opinionated-blogger.md) · [editor](persona/editor.md) · [expert-reviewer](persona/expert-reviewer.md)
+**Personas**: [author](persona/author.md) · [technical-writer](persona/technical-writer.md) · [opinionated-blogger](persona/opinionated-blogger.md) · [editor](persona/editor.md) · [expert-reviewer](persona/expert-reviewer.md) · [ponytail](persona/ponytail.md) · [lean-tester](persona/lean-tester.md) · [paranoid](persona/paranoid.md) · [socratic-scoper](persona/socratic-scoper.md) · [states-first-ux](persona/states-first-ux.md) · [reality-checker](persona/reality-checker.md)
 
 **Framework Docs**: [reference](docs/agentic-framework-reference.md) · [framework](docs/agentic-framework.md) · [rhythm](docs/rhythm-of-delivery.md)
 
@@ -151,6 +151,7 @@ The orchestrator consults this index when constructing a task prompt, references
 | `derived-spec-template.md` | Derive-spec draft (confidence schema + promotion DoD, open-question appendix, drift section) | `artefacts/build/spec-drafts/{product-spec,architecture,api-catalogue,data-model}.md` |
 | `design-template.md` | Feature design document | `artefacts/design/design-{feature}.md` |
 | `agent-template.md` | New agent definition | `context/agents/{name}.md` |
+| `workflow-template.yaml` | Workflow phase DAG schema (including optional `persona:` field) | `context/workflows/{name}.yaml` |
 | `logging-template.md` | Session metrics, decision telemetry, and interruption log schemas (JSONL) | `artefacts/build/metrics/session-log.jsonl` · `artefacts/build/metrics/decision-log.jsonl` · `artefacts/build/interruptions/{task-id}.jsonl` |
 | `task-prompt-template.md` | Agent task prompt (orchestrator use only) | — |
 | `settings-local-template.json` | Claude Code / local runtime permissions | `.claude/settings.local.json` |
@@ -174,16 +175,16 @@ The orchestrator consults this index when constructing a task prompt, references
 
 **Personas** (`persona/*.md`):
 
-- Writing voice/style for human-facing content (blogs, papers, marketing)
-- NOT for technical handoffs (README, API docs, architecture)
-- See `docs/agentic-framework-reference.md` (Writing Personas) for when and how to use them
-- **On Add / Edit / Delete**: Create or edit persona file (`name`, `description`, `traits`).
+- Orthogonal to agents: carry voice, perspective, and heuristics only — agent `rules`, `standards`, and output templates always override on structure, notation (EARS), and deliverable format.
+- YAML frontmatter schema: `name` (string), `description` (one-line summary), `traits` (list of strings), and optional `applies_to` (list of agent names; omitted or `[*]` means universal).
+- Selected by the orchestrator using explicit human choice > workflow phase `persona:` field (`none` | `<name>` | `auto` | `[<name>, ...]`) > no persona. See `docs/agentic-framework-reference.md` (Writing Personas) and `templates/workflow-template.yaml`.
+- **On Add / Edit / Delete**: Create or edit `context/persona/{name}.md` with valid frontmatter (`name`, `description`, `traits`, optional `applies_to`). Do not edit `context/agents/*.md` for persona applicability. Run `uv run pytest context/scripts/tests/test_persona_loading.py`.
 
 **Model Profiles** & Runtime Telemetry LUT (`models.yaml`):
 
 - Decouples agent definitions from vendor-specific model identifiers
 - Defines abstract intent tiers (`decision`, `small`, `medium`, `large`) mapped to model families
-- Under `tiers.decision`, configures `Sys1` provider routing (`openrouter`, `typesafe`, `local`, `noop`), calibrated gate thresholds (`tasks-review`, `test-plan-review`, `sprint-review`, `final-holistic-review`), token/retry caps (`max-total-tokens: 1000`, `retry-max-attempts: 3`), and `Sys0` `protected-paths` globs
+- Under `tiers.decision`, configures `Sys1` `<runtime>[:<model>]` provider routing (`openrouter:jev` → `~typesafe/jev-latest`, `openrouter:gemini` → `~google/gemini-decision-latest`, explicit `openrouter:haiku` → `anthropic/claude-haiku-5.5`, `agy:gemini`, `typesafe`, `local`, `noop`), OpenRouter native Decisions API (`POST /api/alpha/decisions`), calibrated gate thresholds (`tasks-review`, `test-plan-review`, `sprint-review`, `final-holistic-review`), asymmetric token budgets (`max-total-tokens: 16000`, compact gates `2000`, `max-output-tokens: 250`), `shadow-short-circuit: true`, `retry-max-attempts: 3`, and `Sys0` `protected-paths` globs
 - Delegates precise model resolution to runtime adapters / environment configurations
 - Catalogues multi-platform telemetry locations (Git trailers, Claude JSONL & Managed Agents Dreams, Antigravity transcripts)
 - **On Add / Edit / Delete**: Update provider model names or aliases. See [Implementing Changes](#implementing-changes).
@@ -238,16 +239,20 @@ The orchestrator consults this index when constructing a task prompt, references
 
 **Scripts** (`scripts/`):
 
-- Git (`git/`): `prepare-commit-msg.py` / `.sh` (git hook extracting session token usage and `Sys1` decision rollups into `Agent-Session:`), `pr_metrics.py`, `archive_build_artefacts.sh`, and `cleanup_tmp.sh`
-- Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter`, `typesafe`, `local`, `noop`), and 7 co-located 1:1 gate-and-rubric pairs (`gates/`):
-  - `gates/prune.py` + `gates/prune-rubric.yaml` (JIT context pruning)
-  - `gates/fitness.py` + `gates/fitness-rubric.yaml` (`small-task` pre-flight fitness screening)
-  - `gates/triage.py` + `gates/triage-rubric.yaml` (subtask failure and loop triage)
-  - `gates/review_gate.py` + `gates/review-gate-rubric.yaml` (`build.yaml` calibrated review pre-screening with `Sys0` `protected-paths`)
-  - `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` (`derive-spec.yaml` drift-first ranking and confidence bands)
-  - `gates/compliance.py` + `gates/compliance-rubric.yaml` (semantic workflow and pre-commit compliance screening)
-  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, git hook bypass, PII/secret, and file-scope screening)
-  - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), and `gates/__init__.py` caps `Sys1` input payloads at `MAX_SYS1_INPUT_TOKENS = 1000` (`max-input-tokens: 700` in rubrics). See `skills/system-one-decisions.md` for usage and fault-handling rules.
+- Git (`git/`): `prepare-commit-msg.py` / `.sh` (git hook extracting session token usage and `Sys1` decision rollups into `Agent-Session:`), `pr_metrics.py`, `ship.py` (pure `Sys0` + `Sys1` decision commit/PR runner with zero prose generation), `archive_build_artefacts.sh`, and `cleanup_tmp.sh`
+- Decisions (`scripts/decisions/`): `Sys1` calibrated decision CLI (`decide.py`: `evaluate`, `preflight`, `status`, `finalize`), push-based hook runner (`run_hook_gates.py`), test/command loop-breaker wrapper (`run_checked.py`), 4-level mode resolver (`mode.py`), config/LUT loader (`config.py`), `.env` loader (`env_loader.py`), schema validator (`rubric_loader.py`), telemetry writer (`telemetry.py`), provider adapters (`providers/`: `openrouter` native Decisions API `POST /api/alpha/decisions` with explicit `endpoint-changed` error surfacing, `agy`, `typesafe`, `local`, `noop`), and 11 co-located 1:1 gate-and-rubric pairs (`gates/`):
+  - `gates/prune.py` + `gates/prune-rubric.yaml` (JIT context pruning, `max-input-tokens: 8000`)
+  - `gates/fitness.py` + `gates/fitness-rubric.yaml` (`small-task` pre-flight fitness screening, `max-input-tokens: 2000`)
+  - `gates/triage.py` + `gates/triage-rubric.yaml` (subtask failure and loop triage, `max-input-tokens: 8000`)
+  - `gates/review_gate.py` + `gates/review-gate-rubric.yaml` (`build.yaml` calibrated review pre-screening with `Sys0` `protected-paths`, `shadow-short-circuit: true`, `max-input-tokens: 16000`)
+  - `gates/derive_drift.py` + `gates/derive-drift-rubric.yaml` (`derive-spec.yaml` drift-first ranking and confidence bands, `max-input-tokens: 16000`)
+  - `gates/compliance.py` + `gates/compliance-rubric.yaml` (semantic workflow and pre-commit compliance screening, `max-input-tokens: 12000`)
+  - `gates/safety.py` + `gates/safety-rubric.yaml` (risky shell, git hook bypass, PII/secret, and file-scope screening, `max-input-tokens: 12000`)
+  - `gates/intent_check.py` + `gates/intent-check-rubric.yaml` (acceptance criteria / EARS vs diff intent preservation and scope-creep check, `max-input-tokens: 16000`)
+  - `gates/test_intent.py` + `gates/test-intent-rubric.yaml` (mock-tautology, assertion-free padding, and slow-pattern checks on test diffs, `max-input-tokens: 12000`)
+  - `gates/route_tier.py` + `gates/route-tier-rubric.yaml` (dynamic `small`/`medium`/`large`/`max` task routing, `max-input-tokens: 2000`)
+  - `gates/surface_classify.py` + `gates/surface-classify-rubric.yaml` (7-`noul` batch to skip inapplicable phases/agents across workflows, `max-input-tokens: 2000`)
+  - Convention: Python modules use `snake_case`, YAML rubrics use `kebab-case` (`{gate}-rubric.yaml`), with asymmetric token budgets (`16000` diff/spec, `12000` compliance/safety/test-intent, `8000` prune/triage, `2000` compact `fitness`/`route-tier`/`surface-classify`, `max-output-tokens: 250`). See `skills/system-one-decisions.md` for usage and fault-handling rules.
 - Validators (`validators/`): Pre-commit hooks mapping to canonical rules in `context/rules/*.md` (workspace conventions, tech writing, UI development, Supabase, testing, TypeScript environment, UI testing, secrets) plus repository integrity utilities (adapter drift, Typst formatting, framework docs staleness, file scope, escape-hatch audit)
 - Generators (`generators/`): Auto-generate CLAUDE.md/AGENTS.md from agent definitions and workflows
 - Tests (`tests/`): Test suite for validators, decision gates, runtime adapters, and telemetry extractors
@@ -567,7 +572,7 @@ This repository is an engineering harness for choosing and optimising which side
 | :--- | :--- | :--- |
 | `--project name <name>` | `-p n <name>` | Set project name in `pyproject.toml` and `README.md` |
 | `--project desc <desc>` | `-p d <desc>` | Set project description |
-| `--decision engine <eng>` | `-d e <eng>` | Set `Sys1` engine (`openrouter`, `typesafe`, `local`, `off`) |
+| `--decision engine <eng>` | `-d e <eng>` | Set `Sys1` engine (`openrouter[:jev|gemini|haiku]`, `agy[:gemini]`, `typesafe`, `local`, `off`) |
 | `--decision mode <mode>` | `-d m <mode>` | Set `decision-mode` (`system-one`, `off`) |
 | `--subrepo <name>` | `-s <name>` | Enable/clone a subrepo (`context`, `typst`) |
 | `--subrepo prune <name>` | `-s p <name>` | Remove a subrepo |
@@ -766,7 +771,7 @@ graph LR
 New repos created from the `start-here` template run `./init.sh`, a 20-line bootstrap shim that verifies `uv`, clones `context/` via `git-subrepo` if missing, and delegates all arguments to `context/scripts/setup/init_repo.py`. Running `./init.sh` interactively in an existing repository (`.agent-targets` or `.gitrepo` present) prompts to refresh downstream subrepos, push local `context/` changes upstream, or reconfigure settings.
 
 - **`.env` keys & derived pre-flight**: Copy `.env.template` to `.env` and populate required keys (for example `OPENROUTER_API_KEY` when `openrouter` is active). `init_repo.py` derives credential checks dynamically from `context/models.yaml`, selected runtimes, `.env.template`, and `context/mcp/mcp.json`, then invokes `decide.py preflight` when `system-one` is active to display rich status metadata (such as OpenRouter remaining balance) and surface errors verbatim as warnings without mutating `.agent-targets`.
-- **Hierarchical CLI flags**: `-p`/`--project` (`name|n`, `desc|d`), `-d`/`--decision` (`engine|e <openrouter|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime`, `-u`/`--git-remote`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), and `-n`/`--dry-run`.
+- **Hierarchical CLI flags**: `-p`/`--project` (`name|n`, `desc|d`), `-d`/`--decision` (`engine|e <openrouter[:jev|gemini|haiku]|agy[:gemini]|typesafe|local|off>`, `mode|m <system-one|off>`), `-s`/`--subrepo` (`<name>`, `prune|p <name>`, `down|d [name]`, `up|u [name]`), `-r`/`--runtime`, `-u`/`--git-remote`, `-y`/`--yolo` (defaults: subrepos `context,typst`; runtimes `cline,gemini`), and `-n`/`--dry-run`.
 - **`.agent-targets` (`kebab-case`)**: Stores `runtimes=...`, `decision-engine=...`, and `decision-mode=...` (legacy bare lines continue to parse as `runtimes=<line>` with `decision-mode=off`).
 - **Four-level `decision-mode` precedence**: `1)` `--decision-mode` / `--provider` CLI flags or `DECISION_MODE` / `DECISION_ENGINE` environment variables; `2)` `Decision-Mode:` in `artefacts/build/tasks-{branch}.md` or `**Decision-Mode**:` in `artefacts/build/HANDOFF.md`; `3)` `decision-mode=` and `decision-engine=` in `.agent-targets`; `4)` safe fallback `off` (`provider=noop`).
 

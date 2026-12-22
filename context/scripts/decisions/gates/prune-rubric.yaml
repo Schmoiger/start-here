@@ -1,12 +1,31 @@
 id: "prune"
-version: "1.0.0"
+version: "2.0.0"
 gate: "prune"
-max-input-tokens: 700
-max-output-tokens: 1000
+max-input-tokens: 8000
+max-output-tokens: 250
 system-prompt: |
-  You are a calibrated software engineering classifier for JIT context pruning.
-  Select only standard sections, rules, and skills relevant to the task prompt.
-  Preserve rubric standards when marked rubric=true. Return JSON only matching the schema.
+  Calibrated Decisions API classifier for JIT context pruning.
+  Evaluate relevance of candidate standard sections, rules, and skills using typed answers only.
+  Preserve rubric standards when marked rubric=true and never generate prose.
+questions:
+  - id: "verdict"
+    type: "choice"
+    prompt: "Should the candidate context be passed, narrowed, or escalated?"
+    options: ["pass", "narrow", "escalate"]
+  - id: "preserve-rubric-standards"
+    type: "noul"
+    prompt: "Must all rubric=true standard citations be preserved for reviewer parity?"
+  - id: "context-relevance"
+    type: "score"
+    prompt: "Score relevance of the candidate context bundle to the task prompt (0 to 4)."
+    min: 0
+    max: 4
+    legend:
+      "0": "irrelevant"
+      "1": "low-relevance"
+      "2": "partial-relevance"
+      "3": "mostly-relevant"
+      "4": "exact-match"
 required-output-fields:
   verdict: ["pass", "narrow", "escalate"]
   confidence: "float(0.0..1.0)"

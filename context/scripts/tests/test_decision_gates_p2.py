@@ -99,8 +99,8 @@ def test_review_gate_rubric_should_define_valid_schema_and_token_headroom_when_l
     # Then schema limits and required fields match ADR-001 and NFR-003
     assert rubric.id == "review-gate"
     assert rubric.gate == "review-gate"
-    assert 0 < rubric.max_input_tokens <= 1000
-    assert rubric.max_output_tokens >= 256
+    assert 0 < rubric.max_input_tokens <= 16000
+    assert 1 <= rubric.max_output_tokens <= 250
     assert {"verdict", "confidence", "recommended-agents", "rationale"} <= set(
         rubric.required_output_fields
     )
@@ -111,8 +111,8 @@ def test_review_gate_rubric_should_define_valid_schema_and_token_headroom_when_l
     ("gate_name", "expected_threshold", "panel"),
     [
         ("tasks-review", 0.90, ("tech-lead", "solution-architect", "principles-reviewer")),
-        ("test-plan-review", 0.85, ("code-reviewer",)),
-        ("sprint-review", 0.85, ("code-reviewer", "ui-tester", "security-tester")),
+        ("test-plan-review", 0.92, ("code-reviewer",)),
+        ("sprint-review", 0.92, ("code-reviewer", "ui-tester", "security-tester")),
         (
             "final-holistic-review",
             0.90,
@@ -247,15 +247,15 @@ def test_review_gate_should_narrow_test_plan_and_sprint_review_when_confidence_m
     tmp_path: Path,
     gate_name: str,
 ) -> None:
-    # Given test-plan-review or sprint-review (narrow-only at 0.85) with clean files
+    # Given test-plan-review or sprint-review (narrow-only at 0.92) with clean files
     from context.scripts.decisions.gates.review_gate import screen_review_gate
 
     panel = ("code-reviewer", "ui-tester", "security-tester")
     provider = _FakeGateProvider(  # io-boundary
-        [_make_response(verdict="pass", confidence=0.85, recommended_agents=["code-reviewer"])]
+        [_make_response(verdict="pass", confidence=0.92, recommended_agents=["code-reviewer"])]
     )
 
-    # When screening the gate at exact 0.85 boundary confidence
+    # When screening the gate at exact 0.92 boundary confidence
     result = screen_review_gate(
         gate_name=gate_name,
         touched_files=["context/scripts/decisions/gates/review_gate.py"],
@@ -270,7 +270,7 @@ def test_review_gate_should_narrow_test_plan_and_sprint_review_when_confidence_m
     # Then action is narrow (never zero-reviewer short-circuit) with the pertinent specialist
     assert result.action == "narrow"
     assert result.selected_agents == ["code-reviewer"]
-    assert result.threshold == pytest.approx(0.85)
+    assert result.threshold == pytest.approx(0.92)
     assert result.degraded is False
 
 
@@ -375,8 +375,8 @@ def test_review_gate_should_force_escalate_ide_when_touched_file_matches_protect
     ("gate_name", "confidence", "expected_threshold"),
     [
         ("tasks-review", 0.89, 0.90),
-        ("test-plan-review", 0.84, 0.85),
-        ("sprint-review", 0.84, 0.85),
+        ("test-plan-review", 0.91, 0.92),
+        ("sprint-review", 0.91, 0.92),
         ("final-holistic-review", 0.89, 0.90),
     ],
 )
@@ -623,9 +623,74 @@ def test_review_gate_should_compact_oversized_payload_within_sys1_token_budget(
         repo_root=tmp_path,
     )
 
-    # Then the Sys1 payload stays bounded within rubric.max_input_tokens and <= 1,000 tokens
+    # Then the Sys1 payload stays bounded within rubric.max_input_tokens and <= 16,000 tokens
     assert result.action == "short-circuit"
     assert len(provider.requests) == 1
     payload_tokens = estimate_tokens(json.dumps(provider.requests[0].user_payload))
     assert payload_tokens <= rubric.max_input_tokens
-    assert payload_tokens <= 1000
+    assert payload_tokens <= 16000
+
+
+def test_review_gate_should_reject_nan_confidence_and_block_short_circuit_when_tests_red(
+    tmp_path: Path,
+) -> None:
+    from context.scripts.decisions.gates.review_gate import screen_review_gate
+
+    panel = ("tech-lead", "solution-architect", "principles-reviewer")
+
+    # NaN confidence escalates instead of bypassing threshold
+    nan_provider = _FakeGateProvider(
+        [_make_response(verdict="pass", confidence=float("nan"))]
+    )
+    nan_result = screen_review_gate(
+        gate_name="tasks-review",
+        touched_files=["README.md"],
+        diff_summary="Docs update.",
+        candidate_agents=panel,
+        tests_green=True,
+        provider=nan_provider,
+        decision_mode="system-one",
+        models_path=_MODELS_YAML,
+        repo_root=tmp_path,
+    )
+    assert nan_result.action == "escalate-ide"
+    assert nan_result.selected_agents == list(panel)
+    assert nan_result.confidence is None
+
+    # tests_green=False on non-shadow short-circuit gate (tasks-review) MUST NOT short-circuit
+    red_provider = _FakeGateProvider(
+        [_make_response(verdict="pass", confidence=0.98, recommended_agents=["tech-lead"])]
+    )
+    red_result = screen_review_gate(
+        gate_name="tasks-review",
+        touched_files=["README.md"],
+        diff_summary="Docs update.",
+        candidate_agents=panel,
+        tests_green=False,
+        provider=red_provider,
+        decision_mode="system-one",
+        models_path=_MODELS_YAML,
+        repo_root=tmp_path,
+    )
+    assert red_result.action == "narrow"
+    assert red_result.selected_agents == ["tech-lead"]
+
+    # Typed questions are attached by decide.evaluate directly (no proxy wrapper needed)
+    assert len(red_provider.requests[0].questions) >= 1
+
+    # Normalized .. traversal matches protected-paths and skips provider
+    unused_provider = _FakeGateProvider([])
+    protected_result = screen_review_gate(
+        gate_name="tasks-review",
+        touched_files=["context/rules/../rules/secrets.md"],
+        diff_summary="Touches secrets.",
+        candidate_agents=panel,
+        tests_green=True,
+        provider=unused_provider,
+        decision_mode="system-one",
+        models_path=_MODELS_YAML,
+        repo_root=tmp_path,
+    )
+    assert protected_result.action == "escalate-ide"
+    assert protected_result.matched_protected_paths == ["context/rules/../rules/secrets.md"]
+    assert unused_provider.requests == []

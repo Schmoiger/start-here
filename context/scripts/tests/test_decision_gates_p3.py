@@ -133,8 +133,8 @@ def test_compliance_gate_should_co_locate_script_and_kebab_case_rubric_when_insp
     )
     assert rubric.id == "compliance"
     assert rubric.gate == "compliance"
-    assert 0 < rubric.max_input_tokens <= 1000
-    assert rubric.max_output_tokens == 1000
+    assert 0 < rubric.max_input_tokens <= 12000
+    assert 1 <= rubric.max_output_tokens <= 250
     assert {"verdict", "confidence", "violations", "remediation", "rationale"} <= set(
         rubric.required_output_fields
     )
@@ -663,9 +663,9 @@ def test_compliance_should_compact_oversized_content_within_sys1_token_budget(
         repo_root=isolated_repo,
     )
 
-    # Then fit_payload_to_budget bounds the Sys1 request within rubric.max_input_tokens and <= 1,000 tokens
+    # Then fit_payload_to_budget bounds the Sys1 request within rubric.max_input_tokens and <= 12,000 tokens
     assert result.action == "pass"
     assert len(provider.requests) == 1
     payload_tokens = estimate_tokens(json.dumps(provider.requests[0].user_payload))
     assert payload_tokens <= rubric.max_input_tokens
-    assert payload_tokens <= 1000
+    assert payload_tokens <= 12000

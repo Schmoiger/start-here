@@ -829,34 +829,74 @@ EXTRACTORS: dict[str, type[BaseExtractor]] = {
 }
 
 
-def select_extractor(declared_tool: Optional[str], repo_root: str) -> BaseExtractor:
-    """Select the appropriate extractor based on declared tool or freshest session."""
+def _read_agent_target_runtimes(repo_root: str) -> list[str]:
+    """Read configured runtimes from .agent-targets (if present)."""
+    targets_path = os.path.join(repo_root, ".agent-targets")
+    if not os.path.isfile(targets_path):
+        return []
+    try:
+        with open(targets_path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("runtimes="):
+                    val = line.split("=", 1)[1].strip()
+                    return [r.strip().lower() for r in val.split(",") if r.strip()]
+    except OSError:
+        pass
+    return []
+
+
+def _freshest_session(
+    extractors: list[BaseExtractor], repo_root: str
+) -> Optional[BaseExtractor]:
+    """Return the extractor whose matching session has the freshest mtime."""
+    candidates: list[Tuple[BaseExtractor, float]] = []
+    for ext in extractors:
+        if ext.is_available():
+            active = ext.find_active_session(repo_root)
+            if active:
+                candidates.append((ext, active[1]))
+    if candidates:
+        candidates.sort(key=lambda x: x[1], reverse=True)
+        return candidates[0][0]
+    return None
+
+
+def select_extractor(declared_tool: Optional[str], repo_root: str) -> Optional[BaseExtractor]:
+    """Select the appropriate extractor based on declared tool, .agent-targets, or freshest session.
+
+    Returns None when no active runtime session is found (never falls back to a
+    hardcoded runtime).
+    """
     if declared_tool:
         norm = declared_tool.strip().lower()
         if norm in EXTRACTORS:
             return EXTRACTORS[norm]()
 
-    # Auto-detect: find the runtime whose matching session has the freshest mtime
-    candidates: list[Tuple[BaseExtractor, float]] = []
-    unique_extractors = {
+    unique_extractors: dict[str, BaseExtractor] = {
         AntigravityExtractor.name: AntigravityExtractor(),
         CopilotExtractor.name: CopilotExtractor(),
         ClaudeExtractor.name: ClaudeExtractor(),
         ClineExtractor.name: ClineExtractor(),
     }
 
-    for ext in unique_extractors.values():
-        if ext.is_available():
-            active = ext.find_active_session(repo_root)
-            if active:
-                candidates.append((ext, active[1]))
+    # Prefer runtimes explicitly configured in .agent-targets
+    configured_runtimes = _read_agent_target_runtimes(repo_root)
+    if configured_runtimes:
+        preferred: dict[str, BaseExtractor] = {}
+        for rt in configured_runtimes:
+            ext_cls = EXTRACTORS.get(rt)
+            if ext_cls is not None and ext_cls.name not in preferred:
+                preferred[ext_cls.name] = unique_extractors.get(ext_cls.name, ext_cls())
+        if preferred:
+            match = _freshest_session(list(preferred.values()), repo_root)
+            if match is not None:
+                return match
 
-    if candidates:
-        candidates.sort(key=lambda x: x[1], reverse=True)
-        return candidates[0][0]
-
-    # Default fallback to Antigravity then Claude
-    return AntigravityExtractor() if AntigravityExtractor().is_available() else ClaudeExtractor()
+    # Auto-detect across all available extractors by freshest session mtime
+    return _freshest_session(list(unique_extractors.values()), repo_root)
 
 
 def _coauthor_line(runtime_name: Optional[str]) -> Optional[str]:
@@ -1260,12 +1300,24 @@ def main() -> None:
     declared_agents = agents_match.group(1) if agents_match else None
 
     extractor = select_extractor(declared_tool, repo_root)
+    decision_str, decision_watermark = extract_decision_delta(repo_root)
+    est_str = extract_task_estimate(repo_root, content)
+
+    if extractor is None:
+        sys.stderr.write("[prepare-commit-msg] Warning: runtime_session_not_found\n")
+        update_commit_message(
+            msg_file,
+            "tokens=error(runtime_session_not_found)",
+            decision_str=decision_str,
+            est_str=est_str,
+        )
+        _persist_decision_watermark(repo_root, decision_str, decision_watermark)
+        sys.exit(0)
+
     watermark_file = get_watermark_path(repo_root, extractor.name)
     current_watermark = read_watermark(watermark_file)
 
     result = extractor.extract_delta(repo_root, current_watermark)
-    decision_str, decision_watermark = extract_decision_delta(repo_root)
-    est_str = extract_task_estimate(repo_root, content)
 
     if result.error:
         # Emit warning to stderr and record transparent error trailer in commit message

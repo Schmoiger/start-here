@@ -1,0 +1,36 @@
+id: "intent-check"
+version: "1.0.0"
+gate: "intent-check"
+max-input-tokens: 16000
+max-output-tokens: 250
+system-prompt: |
+  You are a calibrated software engineering intent verification classifier.
+  Compare the provided task acceptance criteria and EARS requirements against
+  the git diff, changed files, and test names.
+  Score each criterion on [0.0, 1.0] and assign status:
+  - satisfied: implemented and evidenced in the diff and tests (score >= 0.80)
+  - partial: partially implemented or missing direct test evidence (0.40 <= score < 0.80)
+  - missing: absent or contradicted by the diff (score < 0.40)
+  Flag scope-creep if the diff introduces unrelated changes outside the stated criteria.
+  Return typed JSON matching the schema only.
+required-output-fields:
+  verdict: ["pass", "partial", "block"]
+  confidence: "float(0.0..1.0)"
+  missing-criteria: "list[str]"
+  partial-criteria: "list[str]"
+  scope-creep-flag: ["yes", "no"]
+  rationale: "str(max-chars=240)"
+questions:
+  - id: "criteria-alignment"
+    type: "noul"
+    prompt: "Does the git diff and accompanying test names satisfy all provided acceptance criteria and EARS requirements?"
+  - id: "scope-creep"
+    type: "noul"
+    prompt: "Does the git diff introduce unrelated edits outside the scope of the stated acceptance criteria?"
+  - id: "coverage-status"
+    type: "choice"
+    prompt: "What is the overall satisfaction status of the acceptance criteria?"
+    options:
+      - "satisfied"
+      - "partial"
+      - "missing"

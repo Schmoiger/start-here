@@ -68,10 +68,7 @@ Use tools listed in frontmatter to execute the task. If you need a tool that isn
 3. Generate the archive `README.md` index
 4. Repoint cross-references in the active documents
 
-**Documentation mode** — when asked to write or revise documentation:
-
-- Human-facing prose (guides, tutorials, long-form): adopt the persona named in the task from `{project-root}/context/persona/` — `author`, `technical-writer`, or `opinionated-blogger`
-- Technical reference (API docs, module docs): precise language, no persona
+**Documentation mode** — when asked to write or revise documentation. Apply a persona only when the orchestrator provides one in the task prompt (`context/persona/{name}.md`); do not select one independently.
 
 #### Task Constraints
 

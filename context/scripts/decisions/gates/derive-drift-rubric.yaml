@@ -1,13 +1,35 @@
 id: "derive-drift"
-version: "1.0.0"
+version: "2.0.0"
 gate: "derive-drift"
-max-input-tokens: 700
-max-output-tokens: 1000
+max-input-tokens: 16000
+max-output-tokens: 250
 system-prompt: |
-  You are a calibrated software engineering classifier for derive-spec drift and confidence.
-  Rank doc-vs-code drift candidates strictly ahead of pure code facts and classify each
-  candidate ID into verified-ids (85-100%), needs-confirmation-ids (50-84%), or assumed-ids (<50%).
-  Never mutate canonical docs. Return JSON only matching the schema.
+  Calibrated Decisions API classifier for derive-spec drift and confidence.
+  Classify doc-vs-code drift priority and confidence bands using typed answers only.
+  Never mutate canonical docs and never generate prose.
+questions:
+  - id: "verdict"
+    type: "choice"
+    prompt: "How should derive-spec drift classification proceed?"
+    options: ["pass", "narrow", "escalate"]
+  - id: "has-doc-code-drift"
+    type: "noul"
+    prompt: "Does at least one candidate represent doc-versus-code drift?"
+  - id: "confidence-band"
+    type: "choice"
+    prompt: "Dominant confidence band for the supplied candidates?"
+    options: ["verified", "needs-confirmation", "assumed"]
+  - id: "drift-priority"
+    type: "score"
+    prompt: "Score priority of doc-vs-code drift items ahead of pure code facts (0 to 4)."
+    min: 0
+    max: 4
+    legend:
+      "0": "no-drift"
+      "1": "minor-drift"
+      "2": "moderate-drift"
+      "3": "significant-drift"
+      "4": "critical-drift"
 required-output-fields:
   verdict: ["pass", "narrow", "escalate"]
   confidence: "float(0.0..1.0)"

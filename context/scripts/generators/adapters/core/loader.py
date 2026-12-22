@@ -5,6 +5,7 @@ import yaml
 
 from context.scripts.generators.adapters.core.models import (
     CanonicalAgent,
+    CanonicalPersona,
     CanonicalRule,
     CanonicalSkill,
     Phase,
@@ -60,6 +61,7 @@ def load_canonical_context(context_dir_path: str) -> dict[str, Any]:
     workflows: dict[str, WorkflowDAG] = {}
     skills: dict[str, CanonicalSkill] = {}
     rules: dict[str, CanonicalRule] = {}
+    personas: dict[str, CanonicalPersona] = {}
 
     # Parse agents
     agents_dir = context_path / "agents"
@@ -109,6 +111,22 @@ def load_canonical_context(context_dir_path: str) -> dict[str, Any]:
                 body=body.strip(),
             )
 
+    # Parse personas
+    persona_dir = context_path / "persona"
+    if persona_dir.exists():
+        for file_path in sorted(persona_dir.glob("*.md")):
+            content = file_path.read_text()
+            frontmatter, _ = extract_frontmatter(content)
+            if "name" in frontmatter:
+                raw_applies = frontmatter.get("applies_to")
+                applies_to = list(raw_applies) if raw_applies is not None else ["*"]
+                personas[frontmatter["name"]] = CanonicalPersona(
+                    name=frontmatter["name"],
+                    description=frontmatter.get("description", ""),
+                    traits=list(frontmatter.get("traits", [])),
+                    applies_to=applies_to,
+                )
+
     # Parse workflows
     workflows_dir = context_path / "workflows"
     if workflows_dir.exists():
@@ -124,12 +142,30 @@ def load_canonical_context(context_dir_path: str) -> dict[str, Any]:
                             raise ValueError(
                                 f"Workflow '{data['name']}' references unmapped agent: '{agent_name}'"
                             )
+                    phase_persona: str | list[str] | None = p_data.get("persona")
+                    if phase_persona is not None and phase_persona not in ("none", "auto"):
+                        persona_names = (
+                            [phase_persona] if isinstance(phase_persona, str) else list(phase_persona)
+                        )
+                        for p_name in persona_names:
+                            if p_name not in personas:
+                                raise ValueError(
+                                    f"Workflow '{data['name']}' phase '{p_data.get('id', '')}' references unknown persona: '{p_name}'"
+                                )
+                            allowed = personas[p_name].applies_to
+                            if "*" not in allowed:
+                                for agent_name in phase_agents:
+                                    if agent_name not in allowed:
+                                        raise ValueError(
+                                            f"Workflow '{data['name']}' phase '{p_data.get('id', '')}' persona '{p_name}' applies_to {allowed} excludes agent '{agent_name}'"
+                                        )
                     phases.append(
                         Phase(
                             id=p_data.get("id", ""),
                             name=p_data.get("name", ""),
                             agents=phase_agents,
                             validation=p_data.get("validation", []),
+                            persona=phase_persona,
                         )
                     )
                 workflows[data["name"]] = WorkflowDAG(
@@ -138,4 +174,10 @@ def load_canonical_context(context_dir_path: str) -> dict[str, Any]:
                     phases=phases,
                 )
 
-    return {"agents": agents, "workflows": workflows, "skills": skills, "rules": rules}
+    return {
+        "agents": agents,
+        "workflows": workflows,
+        "skills": skills,
+        "rules": rules,
+        "personas": personas,
+    }

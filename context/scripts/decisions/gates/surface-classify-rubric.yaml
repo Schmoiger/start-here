@@ -1,0 +1,40 @@
+id: "surface-classify"
+version: "1.0.0"
+gate: "surface-classify"
+max-input-tokens: 2000
+max-output-tokens: 250
+system-prompt: |
+  You are a calibrated software engineering classifier for task surface detection.
+  Score all seven surface predicates independently in [0.0, 1.0] from the workflow, files, and diff.
+  Protected paths always force inclusion. Return typed decision outputs only matching the schema.
+questions:
+  - id: "touches_ui"
+    type: "noul"
+    prompt: "Does this change touch frontend UI components, styling, layout, or visual assets?"
+  - id: "touches_schema"
+    type: "noul"
+    prompt: "Does this change touch database schemas, SQL files, migrations, or data models?"
+  - id: "touches_security"
+    type: "noul"
+    prompt: "Does this change touch authentication, authorization, secrets, crypto, or security rules?"
+  - id: "touches_python"
+    type: "noul"
+    prompt: "Does this change touch Python source modules, scripts, or Python tests?"
+  - id: "touches_typescript"
+    type: "noul"
+    prompt: "Does this change touch TypeScript, JavaScript, React, or TSX source files or tests?"
+  - id: "touches_infra"
+    type: "noul"
+    prompt: "Does this change touch infrastructure, deployment, CI/CD, Terraform, Docker, or cloud config?"
+  - id: "has_technical_claims"
+    type: "noul"
+    prompt: "Does this change introduce or modify technical claims, docs, specs, or architecture contracts?"
+required-output-fields:
+  touches-ui: "float(0.0..1.0)"
+  touches-schema: "float(0.0..1.0)"
+  touches-security: "float(0.0..1.0)"
+  touches-python: "float(0.0..1.0)"
+  touches-typescript: "float(0.0..1.0)"
+  touches-infra: "float(0.0..1.0)"
+  has-technical-claims: "float(0.0..1.0)"
+  confidence: "float(0.0..1.0)"

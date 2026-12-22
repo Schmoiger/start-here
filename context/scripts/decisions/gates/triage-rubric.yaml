@@ -1,13 +1,32 @@
 id: "triage"
-version: "1.0.0"
+version: "2.0.0"
 gate: "triage"
-max-input-tokens: 700
-max-output-tokens: 1000
+max-input-tokens: 8000
+max-output-tokens: 250
 system-prompt: |
   You are a calibrated software engineering classifier for subtask failure triage.
   Detect consecutive same-root failure loops and classify escalations per multi-agent-workflows.md
-  into resolve-dispatch, resolve-document, or forward-to-human. Keep summary under 300 tokens.
-  Return JSON only matching the schema.
+  into resolve-dispatch, resolve-document, or forward-to-human.
+  Answer only the typed Decisions API questions with zero prose generation.
+questions:
+  - id: "verdict"
+    type: "choice"
+    prompt: "Classify the escalation action per multi-agent-workflows.md."
+    options: ["resolve-dispatch", "resolve-document", "forward-to-human"]
+  - id: "same-root-failure"
+    type: "noul"
+    prompt: "Do the consecutive failure logs share the same underlying root cause?"
+  - id: "escalation-severity"
+    type: "score"
+    prompt: "Rate the escalation severity and architectural ambiguity."
+    min: 0
+    max: 4
+    legend:
+      "0": "trivial"
+      "1": "obvious-fix"
+      "2": "local-decision"
+      "3": "cross-cutting"
+      "4": "human-required"
 required-output-fields:
   verdict: ["resolve-dispatch", "resolve-document", "forward-to-human"]
   confidence: "float(0.0..1.0)"

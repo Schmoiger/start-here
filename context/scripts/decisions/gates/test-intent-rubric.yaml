@@ -1,0 +1,31 @@
+id: "test-intent"
+version: "1.0.0"
+gate: "test-intent"
+max-input-tokens: 12000
+max-output-tokens: 250
+system-prompt: |
+  You are a calibrated Detroit-school test intent classifier.
+  Inspect diffs touching test files (**/tests/**) for four anti-patterns:
+  - mock-tautology: tests that only assert what a mock was configured to return.
+  - assertion-free: coverage-padding tests that invoke code without verifying outcomes.
+  - duplicate-tests: redundant copy-pasted tests exercising identical behaviour.
+  - slow-patterns: time.sleep, polling loops, or real network/external I/O calls.
+  Return typed JSON matching the schema only.
+required-output-fields:
+  verdict: ["pass", "block"]
+  confidence: "float(0.0..1.0)"
+  flags: "list[str]"
+  rationale: "str(max-chars=240)"
+questions:
+  - id: "mock-tautology"
+    type: "noul"
+    prompt: "Does the test diff contain mock-tautology tests that assert only what a mock was configured to return?"
+  - id: "assertion-free"
+    type: "noul"
+    prompt: "Does the test diff contain assertion-free coverage padding tests that invoke code without asserting outcomes?"
+  - id: "duplicate-tests"
+    type: "noul"
+    prompt: "Does the test diff contain duplicate or copy-pasted tests exercising the exact same behaviour?"
+  - id: "slow-patterns"
+    type: "noul"
+    prompt: "Does the test diff introduce slow patterns such as time.sleep or real network/external I/O calls?"

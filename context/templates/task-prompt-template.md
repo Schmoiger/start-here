@@ -14,6 +14,7 @@ BEFORE starting, read:
 2. Task context: {task-context — branch, working directory, current state. See Task Context below.}
 3. Standards sections for THIS task: {resolved-standards-sections — orchestrator: resolve using Standards Resolution in orchestrator.md. List each as `path — §Section, §Section`. Sections only; whole files only when the task genuinely requires them.}
 4. Task-specific rules or skills beyond your pool: {resolved-task-specific — orchestrator: normally empty. Only when the task needs a rule or procedural skill absent from the agent's frontmatter.}
+5. Persona (optional — omit this line when no persona applies): `context/persona/{persona-name}.md` — voice, perspective, and heuristics only; your rules, standards, and output template always override it on structure, notation, and format.
 
 ---
 

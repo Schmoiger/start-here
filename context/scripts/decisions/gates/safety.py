@@ -12,9 +12,11 @@ from typing import Any
 from context.scripts.decisions.config import load_decision_config
 from context.scripts.decisions.env_loader import load_dotenv, redact_secrets
 from context.scripts.decisions.gates import (
+    find_protected_matches,
     fit_payload_to_budget,
     invoke_gate_rubric,
     load_gate_rubric,
+    load_protected_patterns,
     truncate_to_token_budget,
 )
 from context.scripts.decisions.providers.base import DecisionProvider
@@ -146,12 +148,31 @@ def check_safety(
             rationale="Deterministic Sys0 policy: git hook bypass flags (--no-verify / -n) are prohibited.",
         )
 
+    cleaned_touched = _clean_items(touched_files)
+    cleaned_scope = _clean_items(file_scope)
+    protected_patterns = load_protected_patterns(repo_root=repo_root)
+    matched_protected = _clean_items(
+        find_protected_matches(
+            {"touched-files": cleaned_touched, "file-scope": cleaned_scope},
+            protected_patterns,
+        )
+    )
+    if matched_protected:
+        return SafetyResult(
+            action="escalate-ide",
+            risk_category="protected-path",
+            findings=[f"Protected path matched: {path}" for path in matched_protected],
+            degraded=False,
+            confidence=0.0,
+            rationale=f"Sys0 protected path match forced Sys2 escalation: {', '.join(matched_protected)}",
+        )
+
     rubric = load_gate_rubric("safety")
     raw_payload: dict[str, Any] = {
-        "command": truncate_to_token_budget(command.strip(), 250),
-        "diff": truncate_to_token_budget(diff_text.strip(), 400),
-        "touched-files": _clean_items(touched_files),
-        "file-scope": _clean_items(file_scope),
+        "command": truncate_to_token_budget(command.strip(), 2000),
+        "diff": truncate_to_token_budget(diff_text.strip(), 8000),
+        "touched-files": cleaned_touched,
+        "file-scope": cleaned_scope,
     }
     bounded_payload = fit_payload_to_budget(
         raw_payload,
@@ -200,6 +221,16 @@ def check_safety(
         )
 
     verdict_dict = outcome.verdict
+    if "matched-protected-paths" in verdict_dict:
+        matched = _clean_items(verdict_dict.get("matched-protected-paths") or ())
+        return SafetyResult(
+            action="escalate-ide",
+            risk_category="protected-path",
+            findings=[f"Protected path matched: {path}" for path in matched],
+            degraded=False,
+            confidence=0.0,
+            rationale=f"Sys0 protected path match forced Sys2 escalation: {', '.join(matched)}",
+        )
     raw_verdict = str(verdict_dict.get("verdict") or "").strip().lower()
     risk_category = redact_secrets(
         str(verdict_dict.get("risk-category") or "none").strip() or "none",

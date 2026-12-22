@@ -14,7 +14,8 @@ phases:
     name: Write First Draft
     depends_on: [research]
     agents:
-      - documentation  # Write first draft using chosen persona (technical-writer or opinionated-blogger)
+      - documentation
+    persona: [technical-writer, opinionated-blogger]
     outputs:
       - artefacts/content/drafts/{title}-draft.md
     validation:
@@ -23,14 +24,14 @@ phases:
       - Opening hook present
       - Concrete examples included
     notes:
-      - Agent reads the persona specified in the task (technical-writer for guides, opinionated-blogger for blog posts)
       - "Target length: blog 400-800 words; paper longer"
 
   - id: review
     name: Editorial Review
     depends_on: [draft]
     agents:
-      - documentation  # Review for voice consistency, British English, no AI slop
+      - documentation
+    persona: editor
     outputs:
       - artefacts/content/drafts/{title}-reviewed.md
     validation:
@@ -43,7 +44,8 @@ phases:
     depends_on: [review]
     optional: true
     agents:
-      - documentation  # Verify technical claims, code examples, and API references
+      - documentation
+    persona: expert-reviewer
     outputs:
       - artefacts/content/drafts/{title}-tech-reviewed.md
     notes:
@@ -60,7 +62,6 @@ phases:
 quality_gates: []
 
 workflow_rules:
-  - Always use a writing persona (technical-writer for guides, opinionated-blogger for blog posts)
   - Concrete examples, not abstract descriptions
   - Target audience clarity (leaders vs practitioners)
   - Persona voice consistency across phases
@@ -70,5 +71,5 @@ workflow_rules:
 #
 # This workflow is for HUMAN-FACING content only (blogs, papers, guides).
 # For technical handoffs and API docs, use the docs-cleanup phase in build.yaml.
-# Always specify which persona to use (technical-writer for guides, opinionated-blogger for blogs).
+# Persona selection is declared per phase via the `persona:` field (see context/templates/workflow-template.yaml).
 # technical-review phase is optional — skip for non-technical content.

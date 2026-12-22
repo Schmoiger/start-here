@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import time
@@ -14,12 +15,92 @@ from typing import Any
 import httpx
 import openai
 
+from context.scripts.decisions.config import split_engine_spec
 from context.scripts.decisions.env_loader import redact_secrets
 from context.scripts.decisions.rubric_loader import (
     ProviderFaultError,
     Rubric,
+    clamp_text_field,
     validate_rubric_output,
 )
+
+ENDPOINT_CHANGED_FAULT = "endpoint-changed"
+DECISIONS_API_UNAVAILABLE_FAULT = "decisions-api-unavailable"
+HEADLESS_RUNTIME_UNAVAILABLE_FAULT = "headless-runtime-unavailable"
+
+
+class RuntimeDelegationRequired(Exception):
+    """Non-degraded signal requesting in-session runtime delegation (e.g. flash_lite)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str = "agy",
+        reason: str = "",
+        request_id: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.reason = reason
+        self.request_id = request_id
+
+
+@dataclass(frozen=True)
+class NoulQuestion:
+    """Typed boolean/probability (`noul`) question for the Decisions API."""
+
+    id: str
+    prompt: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this question into the Decisions API wire format."""
+        return {"id": self.id, "type": "noul", "prompt": self.prompt}
+
+
+@dataclass(frozen=True)
+class ChoiceQuestion:
+    """Typed categorical (`choice`) question for the Decisions API."""
+
+    id: str
+    prompt: str
+    options: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this question into the Decisions API wire format."""
+        return {
+            "id": self.id,
+            "type": "choice",
+            "prompt": self.prompt,
+            "options": list(self.options),
+        }
+
+
+@dataclass(frozen=True)
+class ScoreQuestion:
+    """Typed bounded numeric (`score`) question for the Decisions API."""
+
+    id: str
+    prompt: str
+    min_score: int = 0
+    max_score: int = 4
+    legend: dict[str, str] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this question into the Decisions API wire format."""
+        payload: dict[str, Any] = {
+            "id": self.id,
+            "type": "score",
+            "prompt": self.prompt,
+            "min": self.min_score,
+            "max": self.max_score,
+        }
+        if self.legend is not None:
+            payload["legend"] = dict(self.legend)
+        return payload
+
+
+DecisionQuestion = NoulQuestion | ChoiceQuestion | ScoreQuestion
 
 
 @dataclass(frozen=True)
@@ -33,6 +114,7 @@ class DecisionRequest:
     max_tokens: int = 256
     temperature: float = 0.0
     timeout_seconds: float = 10.0
+    questions: tuple[DecisionQuestion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -79,6 +161,8 @@ def _fault_code_for_status(status_code: int | None) -> str:
         return "auth-error"
     if status_code == 402:
         return "billing-error"
+    if status_code in (404, 410):
+        return ENDPOINT_CHANGED_FAULT
     if status_code == 429:
         return "rate-limit"
     if status_code is not None and status_code >= 500:
@@ -308,33 +392,64 @@ def http_get_preflight(
 
 
 def get_provider(name: str, models_path: Path | None = None) -> DecisionProvider:
-    """Instantiate and return a concrete DecisionProvider by registry name."""
-    from context.scripts.decisions.providers.local import LocalProvider
-    from context.scripts.decisions.providers.noop import NoopProvider
-    from context.scripts.decisions.providers.openrouter import OpenRouterProvider
-    from context.scripts.decisions.providers.typesafe import TypeSafeProvider
-
-    registry: dict[str, type[DecisionProvider]] = {
-        "noop": NoopProvider,
-        "openrouter": OpenRouterProvider,
-        "typesafe": TypeSafeProvider,
-        "local": LocalProvider,
-    }
-    key = name.strip().lower()
-    provider_cls = registry.get(key)
-    if provider_cls is None:
+    """Instantiate and return a concrete DecisionProvider by registry name or `<runtime>:<model>` spec."""
+    if not name.strip():
         raise ValueError(f"Unknown decision provider: {name!r}")
-    if models_path is None:
-        return provider_cls()
-    return provider_cls(models_path=models_path)
+
+    runtime, model_alias = split_engine_spec(name)
+    key = "noop" if runtime == "off" else runtime
+
+    if key == "agy":
+        try:
+            from context.scripts.decisions.providers.agy import AgyProvider
+        except ModuleNotFoundError as exc:
+            raise ProviderFaultError(
+                "AGY provider module is unavailable in this runtime",
+                fault_code=HEADLESS_RUNTIME_UNAVAILABLE_FAULT,
+                transient=False,
+            ) from exc
+        provider_cls: type[DecisionProvider] = AgyProvider
+    else:
+        from context.scripts.decisions.providers.local import LocalProvider
+        from context.scripts.decisions.providers.noop import NoopProvider
+        from context.scripts.decisions.providers.openrouter import OpenRouterProvider
+        from context.scripts.decisions.providers.typesafe import TypeSafeProvider
+
+        registry: dict[str, type[DecisionProvider]] = {
+            "noop": NoopProvider,
+            "openrouter": OpenRouterProvider,
+            "typesafe": TypeSafeProvider,
+            "local": LocalProvider,
+        }
+        resolved_cls = registry.get(key)
+        if resolved_cls is None:
+            raise ValueError(f"Unknown decision provider: {name!r}")
+        provider_cls = resolved_cls
+
+    init_kwargs: dict[str, Any] = {}
+    params = inspect.signature(provider_cls.__init__).parameters
+    if models_path is not None and "models_path" in params:
+        init_kwargs["models_path"] = models_path
+    if model_alias is not None and "model_alias" in params:
+        init_kwargs["model_alias"] = model_alias
+    return provider_cls(**init_kwargs)
 
 
 __all__ = [
+    "ChoiceQuestion",
+    "DECISIONS_API_UNAVAILABLE_FAULT",
     "DecisionProvider",
+    "DecisionQuestion",
     "DecisionRequest",
     "DecisionResponse",
+    "ENDPOINT_CHANGED_FAULT",
+    "HEADLESS_RUNTIME_UNAVAILABLE_FAULT",
+    "NoulQuestion",
     "PreflightResult",
     "ProviderFaultError",
+    "RuntimeDelegationRequired",
+    "ScoreQuestion",
+    "clamp_text_field",
     "extract_http_error_message",
     "get_provider",
     "http_get_preflight",

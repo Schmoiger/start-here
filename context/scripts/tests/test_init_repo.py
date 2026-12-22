@@ -150,7 +150,7 @@ def test_cli_parser_should_parse_decision_engine_and_mode_when_repeatable() -> N
     short_args = init_repo.parse_args(["-d", "e", "local", "-d", "m", "off"])
 
     # Then
-    assert long_args.decision_engine == "openrouter"
+    assert long_args.decision_engine == "openrouter:jev"
     assert long_args.decision_mode == "system-one"
     assert short_args.decision_engine == "local"
     assert short_args.decision_mode == "off"
@@ -415,7 +415,9 @@ def test_subrepo_down_should_pull_and_regenerate_adapters_when_clean(
 
     # Then
     assert rc == 0
-    assert any("subrepo" in cmd and "pull" in cmd and "context" in cmd for cmd in executed_cmds)
+    pull_cmds = [cmd for cmd in executed_cmds if "subrepo" in cmd and "pull" in cmd]
+    assert any("context" in cmd for cmd in pull_cmds)
+    assert all("-m" in cmd and "[docs-ok]" in cmd[cmd.index("-m") + 1] for cmd in pull_cmds)
     assert subrepo_envs and all(
         env is not None and env.get("PRE_COMMIT_ALLOW_NO_CONFIG") == "1" for env in subrepo_envs
     )
@@ -1139,6 +1141,29 @@ def test_init_repo_should_handle_subrepo_init_pull_prune_yarn_hooks_and_remote(
     hook_out = capsys.readouterr().out
     assert "not executable" in hook_out
     assert "Git hook missing" in hook_out
+
+    # Given: core.hooksPath configured to .githooks with all required hooks executable
+    githooks_dir = repo / ".githooks"
+    githooks_dir.mkdir()
+    for hook in init_repo.REQUIRED_HOOKS:
+        hook_file = githooks_dir / hook
+        hook_file.write_text("#!/bin/sh\n", encoding="utf-8")
+        hook_file.chmod(0o755)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: (
+            subprocess.CompletedProcess(cmd, 0, ".githooks\n", "")
+            if "core.hooksPath" in cmd
+            else subprocess.CompletedProcess(cmd, 0, "", "")
+        ),
+    )
+    init_repo._verify_hooks(repo)
+    githooks_out = capsys.readouterr().out
+    assert "Git hook missing" not in githooks_out
+    assert "not executable" not in githooks_out
+    for hook in init_repo.REQUIRED_HOOKS:
+        assert f"Verified executable git hook: {hook}" in githooks_out
 
     # When: prune typst directory via -s p typst
     monkeypatch.setattr(
